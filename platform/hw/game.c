@@ -500,10 +500,13 @@ extern unsigned GetLoadedSubsceneMode(void);
 extern unsigned GetMessageWindowPhaseGroup(void);
 extern int IsCommonFieldMessageSpriteActive(void);
 extern int IsArrowPromptVisible(void);
-extern int IsFieldMinigameRoundActive(void);
 extern int gPanelActive;
 extern const void *gMessageWindowWork, *gFieldMessageSpriteManager;
-extern const void *gArrowPromptWork;
+typedef struct {
+    uint8_t pad[8];
+    uint32_t timed_counters_visible;
+} FieldArrowPrompt;
+extern const FieldArrowPrompt *gArrowPromptWork;
 extern const uint8_t *gMapMenuWork;
 extern const void *gBoardScreenGlobals[];
 extern const uint8_t *GetFieldSceneManager(void);
@@ -1946,10 +1949,14 @@ static void swap_wait(void)
             panel |= FIELD_MESSAGE_WINDOW;
         if (gFieldMessageSpriteManager && IsCommonFieldMessageSpriteActive())
             panel |= FIELD_MESSAGE_SPRITE;
-        if (gArrowPromptWork && IsArrowPromptVisible())
-            panel |= FIELD_ARROW_PROMPT;
-        if (IsFieldMinigameRoundActive())
-            panel |= FIELD_TIMED_PROMPT;
+        if (gArrowPromptWork) {
+            if (IsArrowPromptVisible())
+                panel |= FIELD_ARROW_PROMPT;
+            /* StartArrowPromptTimedCounters sets this when it shows the HUD.
+             * A running minigame can still draw the regular command deck. */
+            if (gArrowPromptWork->timed_counters_visible == 1)
+                panel |= FIELD_TIMED_PROMPT;
+        }
         if (sector)
             panel |= FIELD_SECTOR;
         /* Olympus uses the area-scene gauge outside the System Sector session type. */
