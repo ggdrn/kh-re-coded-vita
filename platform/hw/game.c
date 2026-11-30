@@ -481,7 +481,7 @@ static unsigned s_field_panel = 0xff;
 enum { FIELD_MESSAGE_WINDOW = 1 << 10, FIELD_MESSAGE_SPRITE = 1 << 11,
        FIELD_TREE_NOTICE = 1 << 12, FIELD_RIGHT_NOTICE = 1 << 13,
        FIELD_ARROW_PROMPT = 1 << 14, FIELD_SECTOR = 1 << 15,
-       FIELD_AREA_GAUGE = 1 << 16, FIELD_PARTY_HP = 1 << 17 };
+       FIELD_AREA_GAUGE = 1 << 16, FIELD_PARTY_HP = 1 << 17, FIELD_TIMED_PROMPT = 1 << 18 };
 typedef struct {
     uint32_t saved_selection;
     uint16_t member_ids[3];
@@ -500,6 +500,8 @@ extern unsigned GetLoadedSubsceneMode(void);
 extern unsigned GetMessageWindowPhaseGroup(void);
 extern int IsCommonFieldMessageSpriteActive(void);
 extern int IsArrowPromptVisible(void);
+extern int IsFieldMinigameRoundActive(void);
+extern int gPanelActive;
 extern const void *gMessageWindowWork, *gFieldMessageSpriteManager;
 extern const void *gArrowPromptWork;
 extern const uint8_t *gMapMenuWork;
@@ -998,9 +1000,13 @@ static void present(void)
     const uint16_t blend_brightness = KH_IO16(0x04000054);
     const int field_dim = field_scene && field_engine_3d &&
                           (blend_control & 0x00c1) == 0x00c1 && (blend_brightness & 31);
-    /* The native pause menu darkens engine A's 3D and blanks engine B. */
-    const int scene_paused = field_dim && blend_control == 0x00c1 &&
-                             (blend_brightness & 31) == 8 && KH_IO16(0x0400106c) == 0x8010;
+    /* The pause menu can use different blend registers when it offers Skip. */
+    const int scene_paused = __atomic_load_n(&gPanelActive, __ATOMIC_ACQUIRE) ||
+                             (field_dim && blend_control == 0x00c1 &&
+                              (blend_brightness & 31) == 8 && KH_IO16(0x0400106c) == 0x8010);
+    static int last_scene_paused;
+    const int scene_pause_changed = scene_paused != last_scene_paused;
+    last_scene_paused = scene_paused;
     const int coliseum_hud = turn_battle && field_scene && field_engine_3d &&
                              !scene_paused && !dialogue && kh_config.hud_size < 100;
     static int last_coliseum_hud;
@@ -1015,7 +1021,7 @@ static void present(void)
     video_set_pause_dim(field_dim, blend_control, blend_brightness);
     video_set_field_display(widescreen, single, stretch, display_panel);
     const int menu_open = portmenu_is_open();
-    const int smooth_3d = kh_config.frame_interpolation && field_scene && !menu_open && !dialogue &&
+    const int smooth_3d = kh_config.frame_interpolation && field_scene && !scene_paused && !menu_open && !dialogue &&
                          !(KH_IO32(0x04000064) & 0x80000000u);
     const int lock30 = !smooth_3d && (!dual || dual_field) && !menu_open;
     video_set_swap_interval(lock30 ? 2 : 1);
@@ -1152,7 +1158,8 @@ static void present(void)
         }
         /* dual 3D: the engines change screens with every toggle, so both are drawn each
          * time (a skipped one left the other engine's picture on its screen, 0.0.88) */
-        draw2d = dual || movie_active || movie_changed || coliseum_hud_changed || tree_changed || start_layout_changed ||
+        draw2d = dual || movie_active || movie_changed || scene_pause_changed ||
+                 coliseum_hud_changed || tree_changed || start_layout_changed ||
                  status_view_changed || title_changed ||
                  (!smooth_3d && shortcut_sync_frames) ||
                  (pending && vb != serial_vb) || vb - drawn_vb >= 4;
@@ -1232,6 +1239,7 @@ static void present(void)
         kh_gpu2d_tree_notice = (panel & FIELD_TREE_NOTICE) != 0;
         kh_gpu2d_right_notice = (panel & FIELD_RIGHT_NOTICE) != 0;
         kh_gpu2d_arrow_prompt = (panel & FIELD_ARROW_PROMPT) != 0;
+        kh_gpu2d_timed_prompt = (panel & FIELD_TIMED_PROMPT) != 0;
         kh_gpu2d_sector = (panel & FIELD_SECTOR) || (single && (panel & FIELD_AREA_GAUGE));
         kh_gpu2d_party_hp = (panel & (FIELD_AREA_GAUGE | FIELD_PARTY_HP)) != 0;
         video_set_hud_shrink(move_hud_2d || coliseum_hud, coliseum_hud);
@@ -1284,7 +1292,7 @@ static void present(void)
         else
             workers_begin(render_chunk, BANDS * f2d.neng, &f2d);
         if (f2d.neng && !dual && !lock30 && !capture_gfx) {
-            async_2d = !single && !movie_active && !movie_changed &&
+            async_2d = !single && !movie_active && !movie_changed && !scene_pause_changed &&
                        !title_view && !title_changed && !start_layout && !start_layout_changed &&
                        !shortcut_sync_frames && !coliseum_hud_changed && !tree_changed;
             async_top = a_on_top;
@@ -1940,6 +1948,8 @@ static void swap_wait(void)
             panel |= FIELD_MESSAGE_SPRITE;
         if (gArrowPromptWork && IsArrowPromptVisible())
             panel |= FIELD_ARROW_PROMPT;
+        if (IsFieldMinigameRoundActive())
+            panel |= FIELD_TIMED_PROMPT;
         if (sector)
             panel |= FIELD_SECTOR;
         /* Olympus uses the area-scene gauge outside the System Sector session type. */

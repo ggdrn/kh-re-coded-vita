@@ -1707,8 +1707,8 @@ static const StartRegion *status_touch_region(int view, int px, int py)
     if (view == VIDEO_STATUS_COMMANDS || view == VIDEO_STATUS_OVERCLOCKS) {
         if (start_region_contains(&matrix_status_body[view], px, py))
             return &matrix_status_body[view];
-        if (start_region_contains(&matrix_status_footer, px, py))
-            return &matrix_status_footer;
+        if (start_region_contains(&status_widgets[STATUS_FOOTER], px, py))
+            return &status_widgets[STATUS_FOOTER];
     }
     return &status_widgets[STATUS_HEADING];
 }
@@ -1727,7 +1727,7 @@ int video_map_start_touch(int px, int py, int first, int *x, int *y)
             if (input_layout & START_INPUT_STATUS_TOUCH)
                 menu_touch = status_touch_region(input_layout >> START_INPUT_STATUS_VIEW_SHIFT, px, py);
             else
-                menu_touch = layout == VIDEO_START_MATRIX_COLUMN ? &wide_matrix_content : &wide_menu_content;
+                menu_touch = layout == VIDEO_START_MATRIX_COLUMN ? &wide_matrix_content : &wide_status_content;
         } else if (layout == VIDEO_START_MATRIX) {
             menu_touch = &matrix_regions[1];
         } else if (layout == VIDEO_START_BOSS_REWARD) {
@@ -2031,7 +2031,7 @@ static void draw_shop(void)
 
 static void draw_menu_with_status(int layout)
 {
-    const StartRegion *main = layout == VIDEO_START_MATRIX_COLUMN ? &wide_matrix_content : &wide_menu_content;
+    const StartRegion *main = layout == VIDEO_START_MATRIX_COLUMN ? &wide_matrix_content : &wide_status_content;
     draw_wide_menu_content(main);
 
     if (s_status_view == VIDEO_STATUS_FULL) {
@@ -2040,19 +2040,18 @@ static void draw_menu_with_status(int layout)
         draw_status_layout_region(full_menu_status, 0);
         return;
     }
+    draw_start_frame((ScreenRect){ 548, 471, 400, 73 }, 0);
 
     if (s_status_view == VIDEO_STATUS_COMMANDS || s_status_view == VIDEO_STATUS_OVERCLOCKS) {
         draw_start_frame((ScreenRect){ 676, 24, 272, 38 }, 0);
         draw_start_frame((ScreenRect){ 676, 68, 272, 196 }, 0);
-        draw_start_frame((ScreenRect){ 676, 272, 272, 63 }, 0);
         draw_status_layout_region(status_widgets[STATUS_HEADING], 1);
         draw_status_layout_region(matrix_status_body[s_status_view], 1);
-        draw_status_layout_region(matrix_status_footer, 1);
+        draw_status_layout_region(status_widgets[STATUS_FOOTER], 1);
         return;
     }
 
     draw_start_frame((ScreenRect){ 676, 24, 272, 146 }, 0);
-    draw_start_frame((ScreenRect){ 676, 420, 272, 63 }, 0);
     for (unsigned i = 0; i < sizeof(status_widgets) / sizeof(status_widgets[0]); i++)
         draw_status_layout_region(status_widgets[i], 1);
 

@@ -37,8 +37,11 @@ static const StartRegion matrix_regions[] = {
 static const StartRegion wide_menu_content = {
     1, { 0, 0, DS_SCREEN_W, DS_SCREEN_H }, { 20, 56, 640, 418 },
 };
+static const StartRegion wide_status_content = {
+    1, { 0, 0, DS_SCREEN_W, DS_SCREEN_H }, { 20, 44, 640, 418 },
+};
 static const StartRegion wide_matrix_content = {
-    1, { 0, 0, DS_SCREEN_W, DS_SCREEN_H }, { 12, 56, 652, 410 },
+    1, { 0, 0, DS_SCREEN_W, DS_SCREEN_H }, { 12, 50, 652, 410 },
 };
 /* Other ov073 pages have their own lists and use the complete surface. */
 static const StartRegion full_menu_status = {
@@ -60,7 +63,7 @@ enum { STATUS_HEADING, STATUS_PORTRAIT, STATUS_FOOTER };
 static const StartRegion status_widgets[] = {
     [STATUS_HEADING]  = { 0, {  0,   0, 256, 22 }, { 684,  32, 256,  22 } },
     [STATUS_PORTRAIT] = { 0, { 16,  24,  80, 80 }, { 762,  65, 100, 100 } },
-    [STATUS_FOOTER]   = { 0, {  0, 145, 256, 47 }, { 684, 428, 256,  47 } },
+    [STATUS_FOOTER]   = { 0, {  0, 149, 256, 43 }, { 556, 477, 384,  62 } },
 };
 
 /* ov073 draws the command list and its scrollbar together. The Overclocks
@@ -68,9 +71,6 @@ static const StartRegion status_widgets[] = {
 static const StartRegion matrix_status_body[] = {
     [VIDEO_STATUS_COMMANDS]   = { 0, { 24, 20, 224, 125 }, { 686, 76, 252, 180 } },
     [VIDEO_STATUS_OVERCLOCKS] = { 0, {  0, 20, 256, 125 }, { 684, 76, 256, 180 } },
-};
-static const StartRegion matrix_status_footer = {
-    0, { 0, 145, 256, 47 }, { 684, 280, 256, 47 },
 };
 
 /* Shop's ov083 panel draws the owned count and stock to the left of the

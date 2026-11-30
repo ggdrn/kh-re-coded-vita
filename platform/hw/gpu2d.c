@@ -115,6 +115,7 @@ volatile int kh_gpu2d_hud_edges;
 volatile int kh_gpu2d_tree_notice;
 volatile int kh_gpu2d_right_notice;
 volatile int kh_gpu2d_arrow_prompt;
+volatile int kh_gpu2d_timed_prompt;
 volatile int kh_gpu2d_sector;
 volatile int kh_gpu2d_party_hp;
 volatile uint8_t kh_gpu2d_zone_rows[2][192];
@@ -161,7 +162,10 @@ static void hud_codes(const Engine *e, int line, const uint16_t *id0, uint8_t *c
     const int *notice = kh_field_hud_zone(KH_FIELD_HUD_TREE_NOTICE);
     const int notice_row = kh_gpu2d_tree_notice && line >= notice[1] && line < notice[3];
     const int *combo = kh_field_hud_zone(KH_FIELD_HUD_COMBO_LIMIT);
-    const int combo_row = kh_gpu2d_arrow_prompt && line >= combo[1] && line < combo[3];
+    const int combo_row = (kh_gpu2d_arrow_prompt || kh_gpu2d_timed_prompt) &&
+                          line >= combo[1] && line < combo[3];
+    /* Timed specials draw Good/Bad across the inner edge of the HP region. */
+    const int prompt_feedback_row = !coliseum && kh_gpu2d_timed_prompt && line >= 96 && line < 124;
     for (z = 0; z < KH_FIELD_HUD_BOX_COUNT; z++) {
         if (coliseum && z != KH_HUD_COMMANDS && z != KH_HUD_PLAYER_HP)
             continue;
@@ -203,6 +207,8 @@ static void hud_codes(const Engine *e, int line, const uint16_t *id0, uint8_t *c
         }
         for (x = start_x; x < zone[2]; x++) {
             const uint8_t c = code[x];
+            if (prompt_feedback_row && x >= 96 && x < 168)
+                continue;
             if (id0[x] != L_BG1 && id0[x] != L_BG3 && id0[x] != L_OBJ)
                 continue;
             if (z == KH_FIELD_HUD_SECTOR_GAUGE && id0[x] != L_BG3)

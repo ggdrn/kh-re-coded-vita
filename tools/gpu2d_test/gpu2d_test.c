@@ -357,10 +357,29 @@ static int scene_combo_limit_arrows(void)
     kh_gpu2d_arrow_prompt = 0;
     kh_gpu2d_render(0, fb);
     ok &= (fb[128 * 256 + 128] >> 24) == 0xfe && (fb[128 * 256 + 142] >> 24) == 0xfe;
+
+    /* The timed special has its own active flag. Good/Bad crosses the
+     * normal HP boundary at x=140, while the party still owns the right edge. */
+    row = kh_vram_bg_a + 31 * 0x800 + 13 * 64;
+    for (int col = 13; col < 19; col++)
+        memcpy(row + col * 2, &tile, 2);
+    memcpy(row + 29 * 2, &tile, 2);
+    kh_gpu2d_timed_prompt = 1;
+    kh_gpu2d_party_hp = 1;
+    combo[0] = 256;
+    combo[1] = 192;
+    combo[2] = combo[3] = 0;
+    kh_gpu2d_render(0, fb);
+    ok &= combo[0] == 0 && combo[1] == 128 && (fb[128 * 256] >> 24) == 0xfe;
+    for (int x = 104; x < 152; x++)
+        ok &= (fb[104 * 256 + x] >> 24) == 0xff;
+    ok &= (fb[104 * 256 + 232] >> 24) == 0xfe;
+    kh_gpu2d_timed_prompt = 0;
+    kh_gpu2d_party_hp = 0;
     kh_gpu2d_hud_mode = 0;
     kh_gpu2d_hud_edges = 0;
-    puts(ok ? "ok combo_limit: left counter is isolated and center arrows stay put"
-            : "FAIL combo_limit: counter or center arrows lost their placement");
+    puts(ok ? "ok combo_limit: left counter is isolated and center prompts stay intact"
+            : "FAIL combo_limit: counter or center prompts lost their placement");
     return !ok;
 }
 

@@ -547,7 +547,7 @@ int kh_gpu3d_init(int scale)
 
 typedef struct {
     TexEntry *tex;  /* NULL: untextured */
-    int mode;       /* POLYGON_ATTR 4-5 */
+    int shader_mode; /* modulation, decal, toon or highlight */
     int blend;      /* translucent with blending on */
     int depth_write;
     int depth_equal;
@@ -598,7 +598,7 @@ static void apply_state(const DrawState *st)
         SET3(g->textured, glUniform1f(g->textured, 0.0f));
         SET3(g->cutout, glUniform1f(g->cutout, 0.0f));
     }
-    SET3(g->mode, glUniform1f(g->mode, st->mode == 3 ? 0.0f : (float)st->mode));
+    SET3(g->mode, glUniform1f(g->mode, (float)st->shader_mode));
     SET3(g->split, glUniform1f(g->split, (float)st->pass));
     if (st->blend)
         glEnable(GL_BLEND);
@@ -1193,6 +1193,7 @@ static unsigned draw_frame(const KhGxFrame *f, const KhGxVertex *vtx)
     uint64_t t0;
     const int textures_on = f && (f->disp3dcnt & 1);
     const int blending_on = f && (f->disp3dcnt & 8);
+    const int highlight_shading = f && (f->disp3dcnt & 2);
     DrawState cur = { 0 }, st;
     int i, nidx = 0, first = 0, have = 0;
 
@@ -1272,10 +1273,15 @@ static unsigned draw_frame(const KhGxFrame *f, const KhGxVertex *vtx)
             const KhGxPolygon *p = &f->poly[f->order[i]];
             const int alpha = (p->attr >> 16) & 31;
             const int fmt = kh_tex_format(p->teximage);
+            const int polygon_mode = (p->attr >> 4) & 3;
             DrawState *ps = &s_pstate[i];
-            ps->mode = (p->attr >> 4) & 3;
-            s_stats.modes[ps->mode]++;
-            ps->shadow = ps->mode == 3 ? (((p->attr >> 24) & 63) == 0 ? 1 : 2) : 0;
+            s_stats.modes[polygon_mode]++;
+            ps->shadow = polygon_mode == 3 ? (((p->attr >> 24) & 63) == 0 ? 1 : 2) : 0;
+            ps->shader_mode = ps->shadow ? 0 : polygon_mode;
+            /* Highlight adds the toon table colour to the texture. Matrix chips
+             * use it for their pulse, which would darken them in toon mode. */
+            if (polygon_mode == 2 && highlight_shading)
+                ps->shader_mode = 3;
             ps->id = (int)((p->attr >> 24) & 63);
             if (alpha == 0) {
                 s_stats.skipped++; /* wireframe: not yet */
@@ -1352,7 +1358,7 @@ static unsigned draw_frame(const KhGxFrame *f, const KhGxVertex *vtx)
                 s_pkey[i] = 0xfffffffeu;
             } else {
                 s_pkey[i] = (ps->tex ? (uint32_t)(ps->tex - s_tex) + 1 : 0) << 4 |
-                            (uint32_t)ps->id << 20 | (uint32_t)ps->mode << 1 |
+                            (uint32_t)ps->id << 20 | (uint32_t)ps->shader_mode << 1 |
                             (uint32_t)ps->depth_equal;
                 s_popaque[nop++] = (uint16_t)i;
             }

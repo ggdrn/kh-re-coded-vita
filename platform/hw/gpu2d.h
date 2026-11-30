@@ -63,6 +63,7 @@ extern volatile int kh_gpu2d_hud_edges;
 extern volatile int kh_gpu2d_tree_notice;
 extern volatile int kh_gpu2d_right_notice;
 extern volatile int kh_gpu2d_arrow_prompt;
+extern volatile int kh_gpu2d_timed_prompt;
 extern volatile int kh_gpu2d_sector;
 extern volatile int kh_gpu2d_party_hp;
 enum {
