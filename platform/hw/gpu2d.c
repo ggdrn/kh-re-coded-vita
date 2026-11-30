@@ -116,7 +116,7 @@ volatile int kh_gpu2d_tree_notice;
 volatile int kh_gpu2d_right_notice;
 volatile int kh_gpu2d_arrow_prompt;
 volatile int kh_gpu2d_sector;
-volatile int kh_gpu2d_area_party_hp;
+volatile int kh_gpu2d_party_hp;
 volatile uint8_t kh_gpu2d_zone_rows[2][192];
 volatile int kh_gpu2d_zone_start[2] = { 60, 90 };
 volatile int32_t kh_gpu2d_hud_box[KH_FIELD_HUD_BOX_COUNT][4] = {
@@ -185,14 +185,14 @@ static void hud_codes(const Engine *e, int line, const uint16_t *id0, uint8_t *c
                       kh_field_hud_zone(KH_HUD_ITEM_NOTICE)[2] : zone[0];
         if (!coliseum && z == KH_HUD_COMMANDS && combo_row)
             start_x = combo[2];
-        const int area_party_hp = !coliseum && z == KH_HUD_PLAYER_HP && kh_gpu2d_area_party_hp;
+        const int party_hp = !coliseum && z == KH_HUD_PLAYER_HP && kh_gpu2d_party_hp;
         if (!coliseum && z == KH_HUD_PLAYER_HP && line < 90) {
-            if (!area_party_hp || (kh_gpu2d_right_notice && line < kh_field_hud_zone(KH_FIELD_HUD_RIGHT_NOTICE)[3]))
+            if (!party_hp || (kh_gpu2d_right_notice && line < kh_field_hud_zone(KH_FIELD_HUD_RIGHT_NOTICE)[3]))
                 continue;
             /* The upper party portraits occupy only the rightmost columns. */
             start_x = 216;
         }
-        if (!coliseum && !area_party_hp && (z == KH_HUD_COMMANDS || z == KH_HUD_PLAYER_HP)) {
+        if (!coliseum && !party_hp && (z == KH_HUD_COMMANDS || z == KH_HUD_PLAYER_HP)) {
             for (x = start_x; x < zone[2]; x++)
                 if (id0[x] == L_BG1 || (id0[x] == L_BG3 && !fixed_bg3[x])) {
                     kh_gpu2d_zone_rows[z - 2][line] = 1;

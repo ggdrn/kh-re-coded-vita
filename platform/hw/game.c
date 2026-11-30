@@ -481,7 +481,21 @@ static unsigned s_field_panel = 0xff;
 enum { FIELD_MESSAGE_WINDOW = 1 << 10, FIELD_MESSAGE_SPRITE = 1 << 11,
        FIELD_TREE_NOTICE = 1 << 12, FIELD_RIGHT_NOTICE = 1 << 13,
        FIELD_ARROW_PROMPT = 1 << 14, FIELD_SECTOR = 1 << 15,
-       FIELD_AREA_GAUGE = 1 << 16 };
+       FIELD_AREA_GAUGE = 1 << 16, FIELD_PARTY_HP = 1 << 17 };
+typedef struct {
+    uint32_t saved_selection;
+    uint16_t member_ids[3];
+} FieldPartySelection;
+
+extern const FieldPartySelection *GetSelectionPackedValueBlock(void);
+extern int __real_HandleListMenuConfirm(uint32_t keys);
+
+int __wrap_HandleListMenuConfirm(uint32_t keys)
+{
+    /* The field minigame task uses positions on the ring or falling icons. */
+    return __real_HandleListMenuConfirm(kh_config.confirm_cross ? input_swap_ab(keys) : keys);
+}
+
 extern unsigned GetLoadedSubsceneMode(void);
 extern unsigned GetMessageWindowPhaseGroup(void);
 extern int IsCommonFieldMessageSpriteActive(void);
@@ -1211,7 +1225,7 @@ static void present(void)
         kh_gpu2d_right_notice = (panel & FIELD_RIGHT_NOTICE) != 0;
         kh_gpu2d_arrow_prompt = (panel & FIELD_ARROW_PROMPT) != 0;
         kh_gpu2d_sector = (panel & FIELD_SECTOR) || (single && (panel & FIELD_AREA_GAUGE));
-        kh_gpu2d_area_party_hp = (panel & FIELD_AREA_GAUGE) != 0;
+        kh_gpu2d_party_hp = (panel & (FIELD_AREA_GAUGE | FIELD_PARTY_HP)) != 0;
         video_set_hud_shrink(move_hud_2d || coliseum_hud, coliseum_hud);
         kh_gpu3d_set_field_hud(move_hud || coliseum_hud ? kh_config.hud_size : 100,
                               video_hud_edges() ? hud : 1.0f, coliseum_hud,
@@ -1909,6 +1923,8 @@ static void swap_wait(void)
             memcpy(&notice_tick, hud + 0x4d0, sizeof(notice_tick));
             if (notice_tick)
                 panel |= FIELD_RIGHT_NOTICE;
+            if (gFieldSessionWork && GetSelectionPackedValueBlock()->member_ids[0] != UINT16_MAX)
+                panel |= FIELD_PARTY_HP;
         }
         if (gMessageWindowWork && GetMessageWindowPhaseGroup())
             panel |= FIELD_MESSAGE_WINDOW;

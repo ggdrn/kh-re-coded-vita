@@ -64,7 +64,7 @@ extern volatile int kh_gpu2d_tree_notice;
 extern volatile int kh_gpu2d_right_notice;
 extern volatile int kh_gpu2d_arrow_prompt;
 extern volatile int kh_gpu2d_sector;
-extern volatile int kh_gpu2d_area_party_hp;
+extern volatile int kh_gpu2d_party_hp;
 enum {
     KH_HUD_ITEM_NOTICE = 0, KH_HUD_COMMANDS = 2, KH_HUD_PLAYER_HP,
     KH_FIELD_HUD_TREE_NOTICE, KH_FIELD_HUD_RIGHT_NOTICE,

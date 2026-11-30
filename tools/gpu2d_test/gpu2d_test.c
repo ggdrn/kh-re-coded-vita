@@ -519,21 +519,26 @@ static int scene_area_party_hud(void)
     memcpy(bg3 + (1 * 32 + 16) * 2, &tile, 2);  /* BUG LV right edge */
     memcpy(bg3 + (10 * 32 + 20) * 2, &tile, 2); /* unrelated mid-screen pixel */
     memcpy(bg3 + (23 * 32 + 29) * 2, &tile, 2); /* Sora's bar */
-    tile4(kh_vram_obj_a, 0, 0, 2);
-    oam(0, 0, 72, 236, 0); /* Cloud's portrait is above the old y=90 boundary. */
+    for (int y = 0; y < 4; y++)
+        for (int x = 0; x < 4; x++)
+            tile4(kh_vram_obj_a, 0, y * 32 + x, 2);
+    oam(0, 0, 72, 224 | (2 << 14), 0); /* A full portrait crosses y=90. */
 
     kh_gpu2d_hud_mode = KH_HUD_FIELD;
     kh_gpu2d_hud_edges = 1;
     kh_gpu2d_sector = 1;
-    kh_gpu2d_area_party_hp = 1;
+    kh_gpu2d_party_hp = 1;
     kh_gpu2d_zone_start[1] = 184;
     kh_gpu2d_render(0, fb);
     int ok = (fb[72 * 256 + 236] >> 24) == 0xfe &&
+             (fb[89 * 256 + 236] >> 24) == 0xfe &&
+             (fb[90 * 256 + 236] >> 24) == 0xfe &&
+             (fb[103 * 256 + 236] >> 24) == 0xfe &&
              (fb[184 * 256 + 232] >> 24) == 0xfe &&
              (fb[80 * 256 + 160] >> 24) == 0xff &&
              (fb[8 * 256 + 8] >> 24) == 0xfe &&
              (fb[8 * 256 + 135] >> 24) == 0xfe;
-    kh_gpu2d_area_party_hp = 0;
+    kh_gpu2d_party_hp = 0;
     kh_gpu2d_sector = 0;
     kh_gpu2d_render(0, fb);
     ok &= (fb[72 * 256 + 236] >> 24) == 0xff &&

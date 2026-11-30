@@ -208,7 +208,7 @@ int kh_button_texture(int format, const uint8_t *texels, uint32_t size, uint8_t 
     for (int button = KH_BTN_A; button <= KH_BTN_Y; button++) {
         if (hash != s_texture_hashes[button])
             continue;
-        const uint8_t *symbol = kh_button_symbol(button);
+        const uint8_t *symbol = kh_position_button_symbol(button);
         memcpy(out, texels, size);
         /* Preserve the bevel and alpha outside the letter. Indices 5 and 3
          * are the original fill and ink in this A5I3 palette. */

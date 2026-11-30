@@ -266,11 +266,8 @@ void input_poll(InputState *out)
 
     /* Swap A and B in both the menus and the field. The prompt mapping uses the same swap
      * when the game loads (nitro/button_glyphs.c). */
-    if (kh_config.confirm_cross) {
-        const uint16_t ab = held & (DS_KEY_A | DS_KEY_B);
-        held = (uint16_t)((held & ~(DS_KEY_A | DS_KEY_B)) | ((ab & DS_KEY_A) ? DS_KEY_B : 0) |
-                          ((ab & DS_KEY_B) ? DS_KEY_A : 0));
-    }
+    if (kh_config.confirm_cross)
+        held = input_swap_ab(held);
 
     /* The left stick doubles as the d-pad (the DS has no stick), past the dead zone chosen */
     {

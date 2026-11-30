@@ -20,6 +20,11 @@ enum {
     DS_KEY_Y = 1 << 11,
 };
 
+static inline uint32_t input_swap_ab(uint32_t keys)
+{
+    return (keys & ~(DS_KEY_A | DS_KEY_B)) | ((keys & DS_KEY_A) << 1) | ((keys & DS_KEY_B) >> 1);
+}
+
 typedef struct {
     uint16_t held;     /* DS_KEY_* bits, active high */
     uint16_t keyinput; /* REG_KEYINPUT value: bits 0-9, active low */

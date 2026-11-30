@@ -16,21 +16,26 @@ static const uint8_t s_symbols[KH_VITA_BUTTONS][5] = {
     { 0x00, 0x00, 0x1f, 0x00, 0x00 }, /* Select */
 };
 
-static const uint8_t *s_mapping[4];
+static const uint8_t *s_position_mapping[4], *s_mapping[4];
 
 void kh_button_icons_init(void)
 {
     for (int button = KH_BTN_A; button <= KH_BTN_Y; button++) {
-        const int mapped = kh_config.confirm_cross && button <= KH_BTN_B
-                         ? button ^ 1 : button;
-        s_mapping[button] = kh_config.button_icons
-                          ? s_symbols[config_vita_button_index(kh_config.button[mapped])] : NULL;
+        s_position_mapping[button] = kh_config.button_icons
+                                   ? s_symbols[config_vita_button_index(kh_config.button[button])] : NULL;
     }
+    for (int button = KH_BTN_A; button <= KH_BTN_Y; button++)
+        s_mapping[button] = s_position_mapping[kh_config.confirm_cross && button <= KH_BTN_B ? button ^ 1 : button];
 }
 
 const uint8_t *kh_button_symbol(int ds_button)
 {
     return s_mapping[ds_button];
+}
+
+const uint8_t *kh_position_button_symbol(int ds_button)
+{
+    return s_position_mapping[ds_button];
 }
 
 static uint16_t read16(const uint8_t *p)
