@@ -45,6 +45,15 @@ static const StartRegion full_menu_status = {
     0, { 0, 0, DS_SCREEN_W, DS_SCREEN_H }, { 684, 32, 256, 192 },
 };
 
+/* ov045 draws the score, bonus rows and Keyblade reveal on engine A.
+ * Its two reward tilemaps are layers of that engine, BG2 and BG3. */
+static const StartRegion boss_reward = {
+    1, { 0, 0, DS_SCREEN_W, DS_SCREEN_H }, { 0, 0, 960, 544 },
+};
+static const StartRegion sector_rewards_map = {
+    0, { 0, 0, DS_SCREEN_W, DS_SCREEN_H }, { 684, 56, 256, 192 },
+};
+
 /* Widgets from the ov073 Stats page. The footer stays live and can contain
  * the selected chip description, Munny and time, or menu-specific controls. */
 enum { STATUS_HEADING, STATUS_PORTRAIT, STATUS_FOOTER };

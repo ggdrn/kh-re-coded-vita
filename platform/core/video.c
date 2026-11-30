@@ -1730,6 +1730,11 @@ int video_map_start_touch(int px, int py, int first, int *x, int *y)
                 menu_touch = layout == VIDEO_START_MATRIX_COLUMN ? &wide_matrix_content : &wide_menu_content;
         } else if (layout == VIDEO_START_MATRIX) {
             menu_touch = &matrix_regions[1];
+        } else if (layout == VIDEO_START_BOSS_REWARD) {
+            if (!(input_layout & START_INPUT_STATUS_TOUCH))
+                menu_touch = &boss_reward;
+        } else if (layout == VIDEO_START_SECTOR_REWARDS) {
+            menu_touch = input_layout & START_INPUT_STATUS_TOUCH ? &sector_rewards_map : &wide_menu_content;
         } else if (layout == VIDEO_START_SHOP) {
             if (input_layout & START_INPUT_STATUS_TOUCH) {
                 for (unsigned i = 0; i < sizeof(shop_widgets) / sizeof(shop_widgets[0]); i++) {
@@ -2398,7 +2403,7 @@ void video_present(const uint32_t *top, const uint32_t *bottom)
     const int movie_screen = s_movie_screen;
     const int start_layout = movie_screen < 0 && s_compose ? s_start_layout : VIDEO_START_OFF;
     int start_input = start_layout;
-    if (s_status_column_touch && (video_start_has_status_column(start_layout) || start_layout == VIDEO_START_SHOP))
+    if (start_layout && s_status_column_touch)
         start_input |= START_INPUT_STATUS_TOUCH | (s_status_view << START_INPUT_STATUS_VIEW_SHIFT);
     if (start_layout != VIDEO_START_ROOT)
         __atomic_store_n(&s_start_row, 0, __ATOMIC_RELEASE);
@@ -2439,6 +2444,13 @@ void video_present(const uint32_t *top, const uint32_t *bottom)
         draw_title();
     } else if (start_layout == VIDEO_START_ROOT) {
         draw_start_menu();
+    } else if (start_layout == VIDEO_START_BOSS_REWARD) {
+        draw_status_layout_region(boss_reward, 0);
+    } else if (start_layout == VIDEO_START_SECTOR_REWARDS) {
+        draw_wide_menu_content(&wide_menu_content);
+        const ScreenRect map = sector_rewards_map.display;
+        draw_start_frame((ScreenRect){ map.x - 8, map.y - 8, map.w + 16, map.h + 16 }, 0);
+        draw_status_layout_region(sector_rewards_map, 0);
     } else if (start_layout == VIDEO_START_SHOP) {
         draw_shop();
     } else if (video_start_has_status_column(start_layout)) {

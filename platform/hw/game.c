@@ -918,6 +918,10 @@ static void present(void)
     static unsigned last_title_view;
     const int title_changed = title_screen_view != last_title_view;
     last_title_view = title_screen_view;
+    const int results = kh_overlay_loaded(34) &&
+                        __atomic_load_n(&gResultsScreenWorkPointer, __ATOMIC_RELAXED);
+    const int battle_gauge_scene = kh_overlay_loaded(45) &&
+                                   __atomic_load_n(&gBattleGaugeGlobalStorage, __ATOMIC_RELAXED);
     int start_layout = VIDEO_START_OFF;
     if (native_menu && kh_config.single_screen && !dual && !movie_active) {
         /* ov039's secondary registry entry 0 is the ov073 status menu.
@@ -940,13 +944,21 @@ static void present(void)
             start_layout = VIDEO_START_MATRIX;
         }
     }
+    if (kh_config.single_screen && !dual && !movie_active) {
+        if (battle_gauge_scene)
+            start_layout = VIDEO_START_BOSS_REWARD;
+        else if (results)
+            start_layout = VIDEO_START_SECTOR_REWARDS;
+    }
     if (!native_menu || !kh_overlay_loaded(74))
         __atomic_store_n(&s_start_root_ready, 0, __ATOMIC_RELEASE);
     static int last_start_layout;
     static int last_status_column_touch;
     const int has_status_column = video_start_has_status_column(start_layout);
     const int clean_shop = start_layout == VIDEO_START_SHOP;
-    const int status_column_touch = (has_status_column || clean_shop) && a_on_top;
+    const int status_column_touch = a_on_top && (has_status_column || clean_shop ||
+                                    start_layout == VIDEO_START_BOSS_REWARD ||
+                                    start_layout == VIDEO_START_SECTOR_REWARDS);
     const int start_layout_changed = start_layout != last_start_layout ||
                                      status_column_touch != last_status_column_touch;
     last_start_layout = start_layout;
@@ -963,12 +975,8 @@ static void present(void)
     video_set_start_layout(start_layout, __atomic_load_n(&s_start_selection, __ATOMIC_ACQUIRE),
                            status_view, status_column_touch);
     const int field_engine_3d = (KH_IO32(0x04000000) & 0x108) == 0x108;
-    const int results = kh_overlay_loaded(34) &&
-                        __atomic_load_n(&gResultsScreenWorkPointer, __ATOMIC_RELAXED);
     const int event_2d = kh_overlay_loaded(36) &&
                          __atomic_load_n(&gEvent2DPanelManager.work, __ATOMIC_RELAXED);
-    const int battle_gauge_scene = kh_overlay_loaded(45) &&
-                                   __atomic_load_n(&gBattleGaugeGlobalStorage, __ATOMIC_RELAXED);
     /* The continue screen has its own BG2 text and BG3 menu bars. */
     const int continue_scene = kh_overlay_loaded(37) &&
                                __atomic_load_n(&gContinueScreenContext, __ATOMIC_RELAXED);

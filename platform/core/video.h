@@ -54,7 +54,7 @@ int video_set_title_display(int mode, int screen, uint16_t brightness, unsigned 
 void video_set_movie_screen(int screen);
 enum {
     VIDEO_START_OFF, VIDEO_START_ROOT, VIDEO_START_MATRIX, VIDEO_START_STATUS_COLUMN,
-    VIDEO_START_MATRIX_COLUMN, VIDEO_START_SHOP,
+    VIDEO_START_MATRIX_COLUMN, VIDEO_START_SHOP, VIDEO_START_BOSS_REWARD, VIDEO_START_SECTOR_REWARDS,
 };
 enum { VIDEO_STATUS_FULL, VIDEO_STATUS_STATS, VIDEO_STATUS_COMMANDS, VIDEO_STATUS_OVERCLOCKS };
 static inline int video_start_has_status_column(int layout)
