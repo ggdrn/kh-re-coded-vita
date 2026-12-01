@@ -129,6 +129,15 @@ def apply(relative,text):
         # Gear Matrix uses the same orthographic far plane as Command Matrix.
         text = text.replace('(u16)(s16)x | ((s16)y << 16), 0);',
                             '(u16)x | ((u32)(u16)y << 16), 0x1000);')
+    if relative == 'src/ov017/unclassified_helpers/FieldObject_HandleContact_020a33b8.c':
+        # The EU contact handler calls GetManagedActorPositionWithCallback
+        # at 020a350c with r0=0, the player slot.
+        declaration = 'extern VecFx32 *func_ov001_0206dc60(void);'
+        call = 'effect.position = *func_ov001_0206dc60();'
+        if text.count(declaration) != 1 or text.count(call) != 1:
+            raise ValueError('Unexpected field contact position lookup')
+        text = text.replace(declaration, 'extern VecFx32 *func_ov001_0206dc60(int index);')
+        text = text.replace(call, 'effect.position = *func_ov001_0206dc60(0);')
     if relative == 'src/ov016/field_objects/UpdateSlidingFieldObject_020a393c.c':
         # At 020a3a6e both DS operands point to the mover's position.
         # Averaging in the target instead bypasses the sweep when it stalls.
