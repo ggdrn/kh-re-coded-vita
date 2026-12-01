@@ -138,6 +138,24 @@ def apply(relative,text):
             raise ValueError('Unexpected field contact position lookup')
         text = text.replace(declaration, 'extern VecFx32 *func_ov001_0206dc60(int index);')
         text = text.replace(call, 'effect.position = *func_ov001_0206dc60(0);')
+    if relative == 'src/ov017/unclassified_helpers/RefreshListHeadAndDispatch_020a423c.c':
+        # At 020a4266 r0 holds the object's current list head.
+        declaration = 'extern void *func_ov017_020a50d8();'
+        call = 'obj->listHead = func_ov017_020a50d8();'
+        if text.count(declaration) != 1 or text.count(call) != 1:
+            raise ValueError('Unexpected field object list refresh')
+        text = text.replace(declaration, 'extern void *func_ov017_020a50d8(void *head);')
+        text = text.replace(call, 'obj->listHead = func_ov017_020a50d8(obj->listHead);')
+    if relative == 'src/ov017/unclassified_helpers/func_ov017_020a50d8.c':
+        # At 020a50fa GetLinkedEntryAfterTail forwards r0 to FindLinkedEntryTail.
+        declaration = 'extern Context *func_ov017_020a4ee0();'
+        definition = 'void *func_ov017_020a50d8(void)'
+        call = 'Context *context = func_ov017_020a4ee0();'
+        if any(text.count(pattern) != 1 for pattern in (declaration, definition, call)):
+            raise ValueError('Unexpected field object list tail lookup')
+        text = text.replace(declaration, 'extern Context *func_ov017_020a4ee0(void *head);')
+        text = text.replace(definition, 'void *func_ov017_020a50d8(void *head)')
+        text = text.replace(call, 'Context *context = func_ov017_020a4ee0(head);')
     if relative == 'src/ov016/field_objects/UpdateSlidingFieldObject_020a393c.c':
         # At 020a3a6e both DS operands point to the mover's position.
         # Averaging in the target instead bypasses the sweep when it stalls.
