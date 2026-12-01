@@ -18,7 +18,7 @@ See the [0.7.0 release notes](docs/releases/v0.7.0.md) for the Port Menu and dis
 3. Create `ux0:data/khrecoded/` and copy your own European Nintendo DS ROM dump
    into it as `coded.nds`. The cartridge code is `BK9P`, and the dump's expected
    SHA-1 is `b9d45dcd654265fc7b8ba83f1bb3c15f011d6acf`.
-4. Launch **Kingdom Hearts Re:coded** from the LiveArea bubble. Press
+4. Launch **Kingdom Hearts RE:CODED - VITA REMIX** from the LiveArea bubble. Press
    **L + R + Select** to open the Port Menu.
 
 With the default controls, use the left stick to move and the right stick to

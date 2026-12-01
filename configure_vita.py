@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "tools"))
 
-TITLE = "Kingdom Hearts Re:coded"
+TITLE = "Kingdom Hearts RE:CODED - VITA REMIX"
 TITLE_ID = "KHRC00001"
 
 VITASDK = Path(os.environ.get("VITASDK", Path.home() / "vitasdk"))
@@ -66,12 +66,8 @@ def main():
         sys.exit(subprocess.call([sys.executable, str(ROOT / "tools/link_native.py")]))
     version = (ROOT / "VERSION").read_text().strip()
     major, minor, patch = map(int, version.split("."))
-    # APP_VER is XX.YY on the Vita: the minor and patch numbers share YY (capped at 99)
-    app_ver = f"{major:02d}.{min(minor * 100 + patch, 99):02d}"
-    # the LiveArea bubble shows the version, so the console says which build is installed;
-    # the TITLE_ID stays the same: every build replaces the one bubble
-    title = f"{TITLE} v{version}"
-    short_title = f"Re:coded v{version}"
+    # Vita APP_VER uses two digits per field, so 0.7.0 displays as 0.70.
+    app_ver = f"{major:02d}.{min(minor * 10 + patch, 99):02d}"
     q = lambda xs: " ".join(shlex.quote(str(x)) for x in xs)
     esc = lambda p: str(p).replace("$", "$$").replace(" ", "$ ")
     sources = sorted([*(ROOT / "platform/core").glob("*.c"), *(ROOT / "platform/audio").glob("*.c")])
@@ -88,7 +84,7 @@ def main():
     rule("velf", q([BIN / "vita-elf-create"]) + " $in $out")
     rule("fself", q([BIN / "vita-make-fself"]) + " -c $in $out")
     rule("sfo", q([BIN / "vita-mksfoex", "-s", "TITLE_ID=" + TITLE_ID, "-s", "APP_VER=" + app_ver,
-                    "-s", "STITLE=" + short_title, "-d", "ATTRIBUTE2=12", title]) + " $out")
+                    "-s", "STITLE=" + TITLE, "-d", "ATTRIBUTE2=12", TITLE]) + " $out")
     from tools.make_livearea import SIZES
 
     local_art = sorted({path.relative_to(ROOT).as_posix()
