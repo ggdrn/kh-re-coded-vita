@@ -20,6 +20,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef PLATFORM_VITA
+extern void kh_avatar_lan_end(void);
+#endif
 extern uint32_t OS_DisableInterrupts(void);
 extern uint32_t OS_RestoreInterrupts(uint32_t state);
 
@@ -231,6 +234,10 @@ static int inside(const KhOverlay *ov, uintptr_t a)
 
 void FS_EndOverlay(FSOverlayInfo *ovi)
 {
+#ifdef PLATFORM_VITA
+    if (ovi->id == 15)
+        kh_avatar_lan_end();
+#endif
     const KhOverlay *ov = find(ovi->id);
     if (!ov)
         return;

@@ -129,6 +129,23 @@ def apply(relative,text):
         # Gear Matrix uses the same orthographic far plane as Command Matrix.
         text = text.replace('(u16)(s16)x | ((s16)y << 16), 0);',
                             '(u16)x | ((u32)(u16)y << 16), 0x1000);')
+    if relative == 'src/ov015/wireless/InitShareBuffers_02072948.c':
+        # State 1 skips DS radio callbacks. The Vita handles peer discovery.
+        declarations = 'extern void func_ov015_02072ee4(int mode);'
+        start = '    func_ov015_02072ee4(0);'
+        if text.count(declarations) != 1 or text.count(start) != 1:
+            raise ValueError('Unexpected Tag Mode initialization')
+        text = text.replace(declarations, 'extern void kh_avatar_lan_begin(const void *card);')
+        text = text.replace('s8 slot;', 's8 mode;').replace('u8 count;', 'u8 ready;')
+        text = text.replace('->slot = -1;', '->mode = 1;').replace('->count = 0;', '->ready = 1;')
+        text = text.replace(start, '    kh_avatar_lan_begin(header);')
+    if relative == 'src/ov015/panel_state/UpdatePanelShareState_02071100.c':
+        # 0207160c reads +0xbf, where UpdateWirelessMenu stores the ready result.
+        field = '    u8 pad_bc[3];\n    s8 hostMode;'
+        if text.count(field) != 1:
+            raise ValueError('Unexpected Tag Mode exit layout')
+        text = text.replace(field, '    u8 pad_bc[3];\n    s8 connectionReady;')
+        text = text.replace('->hostMode == 1', '->connectionReady == 1')
     if relative == 'src/ov017/unclassified_helpers/FieldObject_HandleContact_020a33b8.c':
         # The EU contact handler calls GetManagedActorPositionWithCallback
         # at 020a350c with r0=0, the player slot.

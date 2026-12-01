@@ -27,6 +27,14 @@ stick left or right while locked on to switch targets. You can change
 **Lock-on controls** and **Button icons** under **Gameplay** in the Port Menu.
 Restart the game after changing the icon style.
 
+## Avatar Tag Mode
+
+Install version 0.7.1 or later on both Vitas, connect them to the same local
+Wi-Fi network, and start **Tag Mode** from **Avatar Menu**. Keep Tag Mode open
+on both systems until the cards appear, then confirm in the game to keep them.
+The network must allow traffic between consoles, including UDP broadcasts on
+port 32770. Internet access and a PSN account are optional.
+
 ## Build the VPK
 
 Install Python 3, Ninja, and VitaSDK with `VITASDK` set. The build links
