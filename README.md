@@ -8,8 +8,9 @@ your own cartridge dump at runtime.
 
 ## Install on PS Vita
 
-Download the VPK from the [0.7 release](https://github.com/ggdrn/kh-re-coded-vita/releases/tag/0.7).
-See the [0.7.0 release notes](docs/releases/v0.7.0.md) for the Port Menu and display options.
+Download the VPK from the [0.7.1 release](https://github.com/ggdrn/kh-re-coded-vita/releases/tag/0.7.1).
+See the [0.7.1 release notes](docs/releases/v0.7.1.md) for changes and the
+[0.7.0 release notes](docs/releases/v0.7.0.md) for the Port Menu and display options.
 
 1. On a homebrew-enabled PS Vita with VitaShell, set up the shader compiler
    (`libshacccg.suprx`). Follow the [vitaGL setup instructions](https://github.com/Rinnegatamante/vitaGL#prerequisites).

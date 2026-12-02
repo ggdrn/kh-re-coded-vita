@@ -479,9 +479,12 @@ void kh_dual3d_toggled(void)
 /* Sample the field's native message tasks on the game thread before publishing a frame. */
 static unsigned s_field_panel = 0xff;
 enum { FIELD_MESSAGE_WINDOW = 1 << 10, FIELD_MESSAGE_SPRITE = 1 << 11,
+       FIELD_DIALOGUE = FIELD_MESSAGE_WINDOW | FIELD_MESSAGE_SPRITE,
        FIELD_TREE_NOTICE = 1 << 12, FIELD_RIGHT_NOTICE = 1 << 13,
        FIELD_ARROW_PROMPT = 1 << 14, FIELD_SECTOR = 1 << 15,
-       FIELD_AREA_GAUGE = 1 << 16, FIELD_PARTY_HP = 1 << 17, FIELD_TIMED_PROMPT = 1 << 18 };
+       FIELD_AREA_GAUGE = 1 << 16, FIELD_PARTY_HP = 1 << 17, FIELD_TIMED_PROMPT = 1 << 18,
+       FIELD_INFORMATION_BANNER = 1 << 20,
+       FIELD_HIDE_PANEL = FIELD_DIALOGUE | FIELD_INFORMATION_BANNER };
 typedef struct {
     uint32_t saved_selection;
     uint16_t member_ids[3];
@@ -904,7 +907,7 @@ static void present(void)
      * passed over) the toggles pace it. */
     const unsigned panel = __atomic_load_n(&s_field_panel, __ATOMIC_ACQUIRE);
     const int message_window = (panel & FIELD_MESSAGE_WINDOW) != 0;
-    const int dialogue = (panel & (FIELD_MESSAGE_WINDOW | FIELD_MESSAGE_SPRITE)) != 0;
+    const int dialogue = (panel & FIELD_DIALOGUE) != 0;
     const int native_menu = kh_overlay_menu_active();
     const int movie_screen = movie_active ? ((movie_engine == KH_ENGINE_A) != a_on_top) : -1;
     static int last_movie_screen = -1;
@@ -1017,8 +1020,10 @@ static void present(void)
     last_coliseum_hud = coliseum_hud;
     unsigned display_panel = field_3d ? panel & (VIDEO_FIELD_MODE_MASK | VIDEO_FIELD_MAP_VISIBLE) :
                                        VIDEO_FIELD_MODE_MASK;
-    if (scene_paused || turn_battle)
+    if (scene_paused || turn_battle || (field_3d && (panel & FIELD_HIDE_PANEL)))
         display_panel = VIDEO_FIELD_MODE_MASK | VIDEO_FIELD_PANEL_HIDDEN;
+    else if (single && field_3d && (panel & VIDEO_FIELD_CONTENT_HIDDEN))
+        display_panel |= VIDEO_FIELD_CONTENT_HIDDEN;
     const int transparent_tree = single && !stretch &&
                                  (display_panel & VIDEO_FIELD_MODE_MASK) == VIDEO_FIELD_TREE;
     video_set_pause_dim(field_dim, blend_control, blend_brightness);
@@ -1921,19 +1926,24 @@ static void swap_wait(void)
         panel = sample_field_panel();
         const unsigned mode = panel & VIDEO_FIELD_MODE_MASK;
         const int sector = gFieldSessionWork && GetFieldSessionState() == 10;
-        if (video_single_screen() && !kh_overlay_loaded(41) &&
-            (!kh_overlay_loaded(36) || !gEvent2DPanelManager.work) &&
-            mode <= VIDEO_FIELD_TREE && tab_request == mode) {
-            /* HandleDefaultMenuAction returns to the digital board in session 10. */
-            const int next = mode != VIDEO_FIELD_TREE ? VIDEO_FIELD_TREE :
-                             sector ? VIDEO_FIELD_BOARD : VIDEO_FIELD_MAP;
-            if (RequestPanelModeWithStyle2(next))
-                PlaySoundEffect(0, 0x3b);
-        }
+        if (gMessageWindowWork && GetMessageWindowPhaseGroup())
+            panel |= FIELD_MESSAGE_WINDOW;
+        if (gFieldMessageSpriteManager && IsCommonFieldMessageSpriteActive())
+            panel |= FIELD_MESSAGE_SPRITE;
         const uint8_t *hud = GetFieldSceneManager();
         if (hud) {
-            int32_t banner_frame;
-            uint64_t notice_tick;
+            int32_t information_state, information_scroll, banner_frame;
+            uint64_t information_tick, notice_tick;
+            /* UpdateHudSlideTween moves the blue INFORMATION banner through BG1.
+             * Its 40 rows are off screen at the closed scroll offset. */
+            memcpy(&information_state, hud + 0x550, sizeof(information_state));
+            memcpy(&information_scroll, hud + 0x580, sizeof(information_scroll));
+            if (information_state && information_scroll < 40)
+                panel |= FIELD_INFORMATION_BANNER;
+            /* ShowChoiceDetails sets this timer for the upper-left INFORMATION notice. */
+            memcpy(&information_tick, hud + 0x40c, sizeof(information_tick));
+            if (information_tick)
+                panel |= VIDEO_FIELD_CONTENT_HIDDEN;
             /* SelectSlotTitleLine starts the banner drawn by UpdateHudNoticeMessage. */
             memcpy(&banner_frame, hud + 0x133c, sizeof(banner_frame));
             if (banner_frame > 0)
@@ -1945,10 +1955,15 @@ static void swap_wait(void)
             if (gFieldSessionWork && GetSelectionPackedValueBlock()->member_ids[0] != UINT16_MAX)
                 panel |= FIELD_PARTY_HP;
         }
-        if (gMessageWindowWork && GetMessageWindowPhaseGroup())
-            panel |= FIELD_MESSAGE_WINDOW;
-        if (gFieldMessageSpriteManager && IsCommonFieldMessageSpriteActive())
-            panel |= FIELD_MESSAGE_SPRITE;
+        if (video_single_screen() && !kh_overlay_loaded(41) &&
+            (!kh_overlay_loaded(36) || !gEvent2DPanelManager.work) &&
+            !(panel & FIELD_HIDE_PANEL) && mode <= VIDEO_FIELD_TREE && tab_request == mode) {
+            /* HandleDefaultMenuAction returns to the digital board in session 10. */
+            const int next = mode != VIDEO_FIELD_TREE ? VIDEO_FIELD_TREE :
+                             sector ? VIDEO_FIELD_BOARD : VIDEO_FIELD_MAP;
+            if (RequestPanelModeWithStyle2(next))
+                PlaySoundEffect(0, 0x3b);
+        }
         if (gArrowPromptWork) {
             if (IsArrowPromptVisible())
                 panel |= FIELD_ARROW_PROMPT;

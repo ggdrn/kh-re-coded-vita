@@ -872,7 +872,9 @@ unsigned video_take_field_tab_request(void)
 
 static void publish_field_touch(void)
 {
-    const unsigned panel = s_field_panel_ready ? s_field_panel : VIDEO_FIELD_MODE_MASK;
+    const unsigned panel = s_field_panel_ready ||
+                           (s_field_panel & VIDEO_FIELD_CONTENT_HIDDEN) ?
+                           s_field_panel : VIDEO_FIELD_MODE_MASK;
     __atomic_store_n(&s_field_touch, panel, __ATOMIC_RELEASE);
 }
 
@@ -1615,7 +1617,7 @@ static ScreenRect field_tree_rect(void)
 
 static ScreenRect active_field_panel_source(void)
 {
-    if (!s_field_panel_ready)
+    if (!s_field_panel_ready || (s_field_panel & VIDEO_FIELD_CONTENT_HIDDEN))
         return (ScreenRect){ 0, 0, 0, 0 };
     const unsigned mode = s_field_panel & VIDEO_FIELD_MODE_MASK;
     if (mode == VIDEO_FIELD_TREE)
@@ -1657,7 +1659,7 @@ int video_map_field_touch(int px, int py, int first, int *x, int *y)
         gesture_panel = panel;
         if (mode <= VIDEO_FIELD_TREE && in_rect(s_toggle_dst, px, py)) {
             __atomic_store_n(&s_tab_request, mode, __ATOMIC_RELEASE);
-        } else if (mode == VIDEO_FIELD_TREE) {
+        } else if (mode == VIDEO_FIELD_TREE && !(panel & VIDEO_FIELD_CONTENT_HIDDEN)) {
             tree = field_tree_rect();
             gesture = in_rect(tree, px, py);
         }

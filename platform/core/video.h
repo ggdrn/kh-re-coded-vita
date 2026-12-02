@@ -38,6 +38,7 @@ enum {
     VIDEO_FIELD_MODE_MASK = 0xff,
     VIDEO_FIELD_MAP_VISIBLE = 1 << 8,
     VIDEO_FIELD_PANEL_HIDDEN = 1 << 9,
+    VIDEO_FIELD_CONTENT_HIDDEN = 1 << 19,
 };
 void video_set_field_display(int widescreen, int single, int stretch, unsigned panel);
 int video_map_field_touch(int px, int py, int first, int *x, int *y);
