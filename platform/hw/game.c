@@ -12,6 +12,7 @@
 #include "hw/gpu3d.h"
 #include "hw/gx3d.h"
 #include "hw/capture.h"
+#include "hd_movie.h"
 #include "hw/textures.h"
 #include "hw/vram.h"
 #include "hw/io.h"
@@ -41,6 +42,7 @@
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
 #include <psp2/io/stat.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 #include <psp2/kernel/cpu.h>
@@ -78,6 +80,8 @@ static unsigned title_updated;
 static int s_title_card = -1;
 static unsigned s_title_view;
 static int s_movie_engine = -1;
+static int s_hd_movie;
+static int s_native_movie_finished;
 
 typedef struct {
     const char *path;
@@ -86,6 +90,7 @@ typedef struct {
 } MovieOpenParams;
 
 extern int __real_OpenMoviePlayback(const MovieOpenParams *params);
+extern int __real_TickSubtitleTimer(void);
 extern void __real_StopMoviePlayback(void);
 
 int __wrap_OpenMoviePlayback(const MovieOpenParams *params)
@@ -93,13 +98,87 @@ int __wrap_OpenMoviePlayback(const MovieOpenParams *params)
     const int engine = params->use_main_screen ? KH_ENGINE_A : KH_ENGINE_B;
     const int opened = __real_OpenMoviePlayback(params);
     __atomic_store_n(&s_movie_engine, opened ? engine : -1, __ATOMIC_RELEASE);
+    s_native_movie_finished = 0;
+    s_hd_movie = opened && kh_hd_movie_begin(params->path);
     return opened;
+}
+
+int __wrap_TickSubtitleTimer(void)
+{
+    const int finished = __real_TickSubtitleTimer();
+    if (s_hd_movie && finished)
+        s_native_movie_finished = 1;
+    return finished;
 }
 
 void __wrap_StopMoviePlayback(void)
 {
     __real_StopMoviePlayback();
+    if (s_hd_movie) {
+        kh_hd_movie_stop(!s_native_movie_finished);
+        s_hd_movie = 0;
+    }
     __atomic_store_n(&s_movie_engine, -1, __ATOMIC_RELEASE);
+}
+
+typedef struct {
+    const void *script;
+    int32_t size;
+    const void *code;
+    const uint8_t *start;
+    const uint8_t *cursor;
+    const uint8_t *end;
+    uint8_t callbacks[0x70 - 0x18];
+} StoryScriptFrame;
+
+typedef struct {
+    int32_t stack_size;
+    StoryScriptFrame frames[4];
+    int32_t depth;
+    uint8_t reserved[0x620 - 0x1c8];
+    int32_t skip_depth;
+    const uint8_t *skip_target;
+    int32_t skip_requested;
+    int32_t skipping;
+} StoryScriptVm;
+
+_Static_assert(offsetof(StoryScriptVm, depth) == 0x1c4, "Re:coded EU VM frame layout");
+_Static_assert(offsetof(StoryScriptVm, skip_target) == 0x624, "Re:coded EU VM skip layout");
+
+extern int __real_ScriptCmd_SetBranchTarget(StoryScriptVm *vm, const uint8_t *operands);
+extern void RequestScriptSkipIfTargetSet(StoryScriptVm *vm);
+
+int __wrap_ScriptCmd_SetBranchTarget(StoryScriptVm *vm, const uint8_t *operands)
+{
+    const int result = __real_ScriptCmd_SetBranchTarget(vm, operands);
+    if (result != 1 || vm->skipping || !vm->skip_target || (unsigned)vm->depth >= 4)
+        return result;
+
+    const StoryScriptFrame *frame = &vm->frames[vm->depth];
+    const uintptr_t start = (uintptr_t)frame->start;
+    const uintptr_t end = (uintptr_t)frame->end;
+    const uintptr_t command = (uintptr_t)operands - 4;
+    const uintptr_t target = (uintptr_t)vm->skip_target;
+    if (!start || end <= start || end - start > 0x20000 ||
+        command < start || command + 8 > end || target <= command || target >= end ||
+        (operands[-1] & 0xf8) != 0)
+        return result;
+
+    uint64_t hash = UINT64_C(14695981039346656037);
+    for (const uint8_t *p = frame->start; p != frame->end; ++p)
+        hash = (hash ^ *p) * UINT64_C(1099511628211);
+
+    char key[44];
+    snprintf(key, sizeof(key), "ev_%016" PRIx64 "_%x_%x", hash,
+             (unsigned)(command - start), (unsigned)(target - start));
+    const uint8_t *resume = kh_hd_movie_story(key, frame->start, operands - 4, vm->skip_target);
+    if (!resume)
+        return result;
+
+    /* Yield after arming the original skip so the VM restores the scene state. */
+    vm->skip_target = resume;
+    RequestScriptSkipIfTargetSet(vm);
+    return 6;
 }
 
 enum { TITLE_VIEW_ENGINE_B = 1 << 8, TITLE_VIEW_STATE_SHIFT = 16 };
@@ -1823,7 +1902,7 @@ static void sample_input(void)
 {
     InputState in;
     input_poll(&in);
-    if (in.port_menu)
+    if (in.port_menu && !kh_hd_movie_theater_active())
         portmenu_toggle();
     if (in.fast_forward && !portmenu_is_open()) {
         s_fast_forward = !s_fast_forward;
@@ -2069,6 +2148,8 @@ void kh_game_run(void)
         char status[96];
         uint32_t progress;
 
+        s_stage = "movie";
+        kh_hd_movie_service();
         s_stage = "input";
         watch_registers(frame);
         s_stage = "save";

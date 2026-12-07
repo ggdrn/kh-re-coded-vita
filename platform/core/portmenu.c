@@ -5,6 +5,7 @@
 #include "portmenu.h"
 
 #include "config.h"
+#include "hd_movie.h"
 #include "log.h"
 #include "font8x8.h"
 #include "video.h"
@@ -32,6 +33,11 @@ static uint32_t s_prev;
 static uint64_t s_repeat_at;
 static int s_repeat_dir;
 static char s_note[64]; /* feedback after an action ("Defaults restored.") */
+enum { THEATER_CAPACITY = 96, THEATER_ROWS = 13 };
+static struct {
+    char stem[32], title[51];
+} s_theater[THEATER_CAPACITY];
+static int s_theater_count, s_theater_selection;
 
 enum {
     IT_PRESET, IT_SCALE, IT_FPS, IT_DYNRES, IT_SWAP, IT_SWAP_ITEMS, IT_SWAP_MAGIC, IT_TEXFILTER, IT_FILTER2D, IT_EFFECT, IT_SHOWFPS,
@@ -102,8 +108,10 @@ static const struct {
     { "GAMEPLAY", s_controls, sizeof(s_controls) / sizeof(s_controls[0]) },
     { "BUTTONS", s_buttons, sizeof(s_buttons) / sizeof(s_buttons[0]) },
     { "SYSTEM", s_system, sizeof(s_system) / sizeof(s_system[0]) },
+    { "HD THEATER", NULL, 0 },
 };
 #define NTABS ((int)(sizeof(s_tabs) / sizeof(s_tabs[0])))
+#define THEATER_TAB (NTABS - 1)
 
 static const char *const s_vita_names[KH_VITA_BUTTONS] = { "Cross", "Circle", "Square",
                                                           "Triangle", "L", "R", "Start",
@@ -299,6 +307,30 @@ static void close_menu(void)
     config_save();
 }
 
+static void load_theater(void)
+{
+    s_theater_count = 0;
+    FILE *file = fopen(KH_MOVIE_DIR "/theater.txt", "r");
+    if (file) {
+        char line[256];
+        while (s_theater_count < THEATER_CAPACITY && fgets(line, sizeof(line), file)) {
+            char stem[32];
+            int first_title = 0;
+            if (sscanf(line, "%31s %n", stem, &first_title) != 1 ||
+                !kh_hd_movie_available(stem))
+                continue;
+            char *title = line + first_title;
+            title[strcspn(title, "\r\n")] = '\0';
+            snprintf(s_theater[s_theater_count].stem, sizeof(s_theater[0].stem), "%s", stem);
+            snprintf(s_theater[s_theater_count].title, sizeof(s_theater[0].title), "%.50s", *title ? title : stem);
+            ++s_theater_count;
+        }
+        fclose(file);
+    }
+    if (s_theater_selection >= s_theater_count)
+        s_theater_selection = 0;
+}
+
 void portmenu_toggle(void)
 {
     if (!s_boot_language) {
@@ -309,6 +341,7 @@ void portmenu_toggle(void)
         close_menu();
         return;
     }
+    load_theater();
     s_open = 1;
     s_note[0] = 0;
     s_prev = 0xffffffffu; /* the buttons that opened it count as held */
@@ -325,6 +358,8 @@ void portmenu_input(uint32_t buttons, uint64_t now_us)
     if (!s_open)
         return;
     s_prev = buttons;
+    if (kh_hd_movie_theater_active())
+        return;
     /* L and R switch tabs (not while both are held: that is the way out, L+R+Select) */
     if ((pressed & SCE_CTRL_LTRIGGER) && !(buttons & SCE_CTRL_RTRIGGER)) {
         s_tab = (s_tab + NTABS - 1) % NTABS;
@@ -344,6 +379,28 @@ void portmenu_input(uint32_t buttons, uint64_t now_us)
     } else if ((buttons & (uint32_t)s_repeat_dir) && now_us >= s_repeat_at) {
         dir = s_repeat_dir;
         s_repeat_at = now_us + 90000;
+    }
+    if (s_tab == THEATER_TAB) {
+        if (!s_theater_count)
+            return;
+        if (dir & SCE_CTRL_UP)
+            s_theater_selection = (s_theater_selection + s_theater_count - 1) % s_theater_count;
+        if (dir & SCE_CTRL_DOWN)
+            s_theater_selection = (s_theater_selection + 1) % s_theater_count;
+        if (dir & SCE_CTRL_LEFT)
+            s_theater_selection = s_theater_selection > THEATER_ROWS ? s_theater_selection - THEATER_ROWS : 0;
+        if (dir & SCE_CTRL_RIGHT) {
+            s_theater_selection += THEATER_ROWS;
+            if (s_theater_selection >= s_theater_count)
+                s_theater_selection = s_theater_count - 1;
+        }
+        if (pressed & SCE_CTRL_CROSS) {
+            if (kh_hd_movie_theater(s_theater[s_theater_selection].stem))
+                s_note[0] = 0;
+            else
+                snprintf(s_note, sizeof(s_note), "Clip unavailable or another movie is playing.");
+        }
+        return;
     }
     if (dir & SCE_CTRL_UP)
         *sel = (*sel + n - 1) % n;
@@ -413,6 +470,28 @@ static void text(int x, int y, const char *s, uint32_t fg)
 #define LIST_Y 46
 #define ROW_H 14
 
+static void draw_theater(void)
+{
+    const int first = s_theater_selection / THEATER_ROWS * THEATER_ROWS;
+    for (int i = first; i < first + THEATER_ROWS && i < s_theater_count; ++i) {
+        const int y = LIST_Y + (i - first) * ROW_H;
+        if (i == s_theater_selection)
+            fill(12, y - 3, W - 12, y + 11, C_SEL);
+        text(20, y, s_theater[i].title, C_TEXT);
+    }
+    fill(0, H - 34, W, H, C_BAR);
+    if (!s_theater_count) {
+        text(8, H - 30, "Copy the Re:coded HD Theater export to the movie folder.", C_HELP);
+    } else if (s_note[0]) {
+        text(8, H - 30, s_note, C_HELP);
+    } else {
+        char status[32];
+        snprintf(status, sizeof(status), "%d / %d", s_theater_selection + 1, s_theater_count);
+        text(8, H - 30, status, C_HELP);
+    }
+    text(8, H - 14, "Cross play  Left/Right page  Select pause  Start stop", C_HINT);
+}
+
 const uint32_t *portmenu_render(void)
 {
     const Item *items = s_tabs[s_tab].items;
@@ -434,6 +513,13 @@ const uint32_t *portmenu_render(void)
             fill(x, 18, x + w, 34, C_TAB_ON);
         text(x + 8, 22, s_tabs[i].name, i == s_tab ? C_TITLE : C_VALUE);
         x += w + 4;
+    }
+
+    if (s_tab == THEATER_TAB) {
+        draw_theater();
+        video_overlay_changed();
+        s_px_fps = 0;
+        return s_px;
     }
 
     for (i = 0; i < n; i++) {

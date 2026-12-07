@@ -50,7 +50,7 @@ LIBS = [
     "-lkubridge_stub_weak", "-lSceVshBridge_stub", "-ltaihen_stub", "-lSceShaccCg_stub", "-lSceKernelDmacMgr_stub",
     "-lSceCommonDialog_stub", "-lSceGxm_stub", "-lSceDisplay_stub", "-lSceAppMgr_stub",
     "-lSceAppUtil_stub", "-lSceNet_stub", "-lSceNetCtl_stub", "-lSceCtrl_stub", "-lSceTouch_stub", "-lSceAudio_stub",
-    "-lScePower_stub", "-lSceRtc_stub", "-lSceKernelModulemgr_stub", "-lSceSysmodule_stub", "-lSceLibKernel_stub",
+    "-lSceAvPlayer_stub", "-lScePower_stub", "-lSceRtc_stub", "-lSceKernelModulemgr_stub", "-lSceSysmodule_stub", "-lSceLibKernel_stub",
 ]
 
 

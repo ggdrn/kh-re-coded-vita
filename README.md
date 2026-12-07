@@ -8,8 +8,8 @@ your own cartridge dump at runtime.
 
 ## Install on PS Vita
 
-Download the VPK from the [0.7.1 release](https://github.com/ggdrn/kh-re-coded-vita/releases/tag/0.7.1).
-See the [0.7.1 release notes](docs/releases/v0.7.1.md) for changes and the
+Download the VPK from the [0.8.0 release](https://github.com/ggdrn/kh-re-coded-vita/releases/tag/0.8.0).
+See the [0.8.0 release notes](docs/releases/v0.8.0.md) for changes and the
 [0.7.0 release notes](docs/releases/v0.7.0.md) for the Port Menu and display options.
 
 1. On a homebrew-enabled PS Vita with VitaShell, set up the shader compiler
@@ -27,6 +27,34 @@ turn the camera. Tap **R** to lock onto or release a target. Flick the right
 stick left or right while locked on to switch targets. You can change
 **Lock-on controls** and **Button icons** under **Gameplay** in the Port Menu.
 Restart the game after changing the icon style.
+
+## Optional Steam cutscenes
+
+Select **Re:coded** in the [Steam extractor](https://github.com/ggdrn/khdays-steam-extractor#extract-recoded)
+using your own copy of *KINGDOM HEARTS HD 1.5+2.5 ReMIX*. Choose a subtitle
+language and extract to `recoded_movie/`. Copy the folder into
+`ux0:data/khrecoded/` and name it `movie` on the Vita, or merge its contents
+into `ux0:data/khrecoded/movie/`. The MP4s, `scenes.txt`, and `theater.txt`
+belong directly inside `movie`.
+
+The story map covers all 15 native DS movie files and 67 events originally
+rendered by the DS engine in the European version. The mapped clips play during
+the story at the matching event. Press **Start** to skip an HD event once the
+video has started. The game resumes through its own script skip routine.
+The map splits Theater compilations around DS gameplay and preserves the
+remaining DS dialogue or tutorials when an HD video covers part of an event.
+Unmapped events and clips that fail to load use the original DS scene.
+
+For the complete 74-clip catalog, open the Port Menu with **L + R + Select**
+and use **L/R** to select **HD Theater**. Use **Up/Down** to browse, **Left/Right**
+to change pages and **Cross** to play. During a clip, **Select** pauses or resumes
+and **Start** or **Circle** returns to the catalog. The HD player uses the
+embedded MP4 audio. Exporting only mapped scenes omits the full Theater catalog.
+
+For custom subtitles, replace the timing file and PNG atlas in
+`movie/subtitles/<language>/` and set `movie/subtitles/official-language.txt`
+to that language code. Custom Brazilian Portuguese pairs can go under
+`movie/subtitles/pt-br/` and take priority for their clips.
 
 ## Avatar Tag Mode
 
