@@ -8,8 +8,8 @@ your own cartridge dump at runtime.
 
 ## Install on PS Vita
 
-Download the VPK from the [0.8.0 release](https://github.com/ggdrn/kh-re-coded-vita/releases/tag/0.8.0).
-See the [0.8.0 release notes](docs/releases/v0.8.0.md) for changes and the
+Download the VPK from the [1.0.0 release](https://github.com/ggdrn/kh-re-coded-vita/releases/tag/1.0.0).
+See the [1.0.0 release notes](docs/releases/v1.0.0.md) for changes and the
 [0.7.0 release notes](docs/releases/v0.7.0.md) for the Port Menu and display options.
 
 1. On a homebrew-enabled PS Vita with VitaShell, set up the shader compiler

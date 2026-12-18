@@ -1,8 +1,9 @@
 /* The ARM7's sound driver, high-level: what the NitroSDK's ARM7 SND library does with the
  * command lists the ARM9 sends over PXI tag 7. Sequences (SSEQ) are played with their banks
- * (SBNK) and wave archives (SWAR) where the game loaded them, on 16 channels (PCM8, PCM16,
- * IMA-ADPCM, PSG, noise) mixed to stereo at snd7_rate; channels the ARM9 sets up itself (NNS sound
- * streams) and alarms work as on the DS.
+ * (SBNK) and wave archives (SWAR) where the game loaded them, mixed to stereo at snd7_rate.
+ * The 16 DS channels support PCM8, PCM16, IMA-ADPCM, PSG and noise. Unrestricted PCM tracks
+ * can also use extra mixer voices. Releasing PCM voices can finish in a separate
+ * reserve after their channel is reused. ARM9 channel commands and alarms use the DS layout.
  *
  * Plain C: the Vita side (platform/audio/audio_out.c) runs snd7_render on an audio thread and
  * forwards PXI words to snd7_pxi; tools/snd_test drives it on the host. */

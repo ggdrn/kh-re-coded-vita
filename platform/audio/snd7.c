@@ -15,6 +15,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef KH_AUDIO_DIAGNOSTICS
+#include <stdarg.h>
+#endif
+
 void (*snd7_send_to_arm9)(uint32_t word);
 uint64_t (*snd7_clock_us)(void);
 void (*snd7_log)(const char *line);
@@ -27,6 +31,9 @@ uintptr_t snd7_ptr_base;
 /* ---- constants ------------------------------------------------------------------------- */
 
 #define CHANNELS 16
+#define SEQUENCE_VOICES 48  /* DS channels plus extra slots for unrestricted PCM notes */
+#define RELEASE_VOICES 64
+#define MIX_VOICES (SEQUENCE_VOICES + RELEASE_VOICES)
 #define PLAYERS 16
 #define TRACKS 32
 #define ALARMS 8
@@ -168,18 +175,16 @@ typedef struct {
     int lfo_target, lfo_speed, lfo_depth, lfo_range, lfo_delay, lfo_delay_counter;
     uint32_t lfo_counter;
     double base_rate;        /* samples per second at original_key */
-    uint32_t serial;         /* allocation order, for stealing */
 } Channel;
 
 static Player s_player[PLAYERS];
 static Track s_track[TRACKS];
-static Channel s_ch[CHANNELS];
+static Channel s_ch[MIX_VOICES];
 static uint16_t s_locked;            /* channels the ARM9 keeps for itself */
 static int s_master_volume = 127;
 static int16_t s_local_vars[PLAYERS][16], s_global_vars[16]; /* without a shared work */
 static uint8_t *s_work;              /* SNDSharedWork */
 static uint32_t s_rand = 0x12345678;
-static uint32_t s_serial;
 
 typedef struct {
     int active;
@@ -192,6 +197,24 @@ static struct { uint32_t tick, period, id; } s_alarm_setup[ALARMS];
 static double s_time;                /* seconds of audio rendered */
 static double s_frame_acc;
 static Snd7Stats s_stats;
+
+#ifdef KH_AUDIO_DIAGNOSTICS
+static void seq_trace(const char *format, ...)
+{
+    if (snd7_log) {
+        char line[176];
+        const char prefix[] = "sequencer: ";
+        memcpy(line, prefix, sizeof(prefix) - 1);
+        va_list args;
+        va_start(args, format);
+        vsnprintf(line + sizeof(prefix) - 1, sizeof(line) - sizeof(prefix) + 1, format, args);
+        va_end(args);
+        snd7_log(line);
+    }
+}
+#else
+#define seq_trace(...) ((void)0)
+#endif
 
 /* ---- command intake: PXI words from the game thread, processed by the audio thread ---- */
 
@@ -223,6 +246,7 @@ void snd7_pxi(uint32_t word)
     head = s_q_head;
     if (head - __atomic_load_n(&s_q_tail, __ATOMIC_ACQUIRE) >= QUEUE_LISTS) {
         /* the audio thread is far behind (or gone): process here */
+        seq_trace("command queue full, running command list on the sender");
         static List tmp;
         tmp.count = 0;
         for (c = (const DsCommand *)P(word); c && tmp.count < LIST_MAX;
@@ -299,7 +323,7 @@ static void work_update_status(void)
 
 static int16_t s_db_square[128]; /* 0-127 as a squared amplitude, in dB x10 */
 static int8_t s_sine[33];        /* a quarter sine, 0-127 */
-static int s_tables_ready;
+static int s_initialized;
 
 static const uint8_t s_attack_table[19] = { 0, 1, 5, 14, 26, 38, 51, 63, 73, 84,
                                            92, 100, 109, 116, 123, 127, 132, 137, 143 };
@@ -314,11 +338,14 @@ static const int16_t s_adpcm_step[89] = {
     29794, 32767 };
 static const int8_t s_adpcm_index[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
 
-static void tables_init(void)
+static void driver_init(void)
 {
     int i;
-    if (s_tables_ready)
+    if (s_initialized)
         return;
+    /* Track 0 is a valid pool index. Unused players must start with no tracks. */
+    for (i = 0; i < PLAYERS; i++)
+        memset(s_player[i].tracks, 0xff, sizeof(s_player[i].tracks));
     s_db_square[0] = DB_MIN;
     for (i = 1; i < 128; i++) {
         double db = 400.0 * log10((double)i / 127.0);
@@ -326,7 +353,7 @@ static void tables_init(void)
     }
     for (i = 0; i <= 32; i++)
         s_sine[i] = (int8_t)lrint(127.0 * sin(i * M_PI / 64.0));
-    s_tables_ready = 1;
+    s_initialized = 1;
 }
 
 static int sine_at(int idx) /* idx 0..127 over a period */
@@ -519,8 +546,8 @@ static void wave_decode(WaveCache *w, uint32_t upto)
 static int wave_in_use(const WaveCache *w)
 {
     int i;
-    for (i = 0; i < CHANNELS; i++)
-        if (s_ch[i].wc == w && s_ch[i].hw_on)
+    for (i = 0; i < MIX_VOICES; i++)
+        if (s_ch[i].wc == w && (s_ch[i].hw_on || (s_ch[i].ex_active && s_ch[i].start)))
             return 1;
     return 0;
 }
@@ -578,12 +605,12 @@ static WaveCache *wave_cache_get(const uint8_t *src, uint32_t end, uint32_t ls_b
             return NULL;
         s_wave_bytes -= ((size_t)s_wave[old].n + 1) * sizeof(int16_t);
         free(s_wave[old].pcm);
-        for (i = 0; i < CHANNELS; i++)
+        for (i = 0; i < MIX_VOICES; i++)
             if (s_ch[i].wc == &s_wave[old])
                 s_ch[i].wc = NULL; /* stopped ones only (wave_in_use) */
         s_wave[old] = s_wave[--s_nwave];
         /* the moved entry's channels follow it */
-        for (i = 0; i < CHANNELS; i++)
+        for (i = 0; i < MIX_VOICES; i++)
             if (s_ch[i].wc == &s_wave[s_nwave])
                 s_ch[i].wc = &s_wave[old];
     }
@@ -603,7 +630,7 @@ static WaveCache *wave_cache_get(const uint8_t *src, uint32_t end, uint32_t ls_b
 }
 
 /* A channel's next count output samples added into the mix (al, ar: 16-bit samples times
- * 2^24-scaled gains, >> 16: full scale is 2^23, 16 channels fit), each format in its own
+ * 2^24-scaled gains, >> 16: full scale is 2^23, MIX_VOICES fit), each format in its own
  * loop. Stops where a one-shot wave
  * ends. Was one sample of every channel at a time, the format chosen again for each, the
  * position in doubles and the ADPCM's next sample decoded again for every output sample:
@@ -829,11 +856,12 @@ static void mix_channel(Channel *c, int32_t *al, int32_t *ar, int count, uint64_
 
 /* ---- extended channels -------------------------------------------------------------- */
 
-static void ex_release(Channel *c, int prio)
+static void ex_release(Channel *c, int release)
 {
     if (c->ex_active) {
-        if (prio >= 0)
-            c->prio = prio;
+        if (release >= 0)
+            c->release_rate = decay_rate(release);
+        c->prio = 1;
         c->env_status = ENV_RELEASE;
     }
 }
@@ -845,25 +873,43 @@ static void ex_free(Channel *c)
     hw_stop(c);
 }
 
-/* A channel for a sequencer voice: free first, else the lowest priority (and oldest) one
- * below `prio`; the mask names the allowed channels. */
-static Channel *ex_alloc(uint16_t mask, int prio, int type)
+/* A releasing PCM voice no longer needs its allocation slot. Keep its playback
+ * position, envelope and track so the software mixer can finish the tail. */
+static int preserve_release(const Channel *voice)
+{
+    int i;
+    if (!voice->ex_active || !voice->hw_on || voice->type != CH_PCM ||
+        voice->env_status != ENV_RELEASE)
+        return 0;
+    for (i = SEQUENCE_VOICES; i < MIX_VOICES; i++) {
+        if (!s_ch[i].ex_active) {
+            s_ch[i] = *voice;
+            return 1;
+        }
+    }
+    seq_trace("release reserve full track=%d key=%u", voice->track, (unsigned)voice->key);
+    return 0;
+}
+
+/* Prefer a free voice. When the pool is full, use priority and then volume to choose
+ * a voice to steal. Only unrestricted PCM tracks can use the extra mixer voices. */
+static Channel *ex_alloc(uint16_t mask, int prio, int type, int restricted)
 {
     static const uint16_t type_mask[3] = { 0xffff, 0x3f00, 0xc000 };
+    const int limit = type == CH_PCM && !restricted ? SEQUENCE_VOICES : CHANNELS;
     Channel *best = NULL;
     int i;
     mask &= type_mask[type] & (uint16_t)~s_locked;
-    for (i = 0; i < CHANNELS; i++) {
+    for (i = 0; i < limit; i++) {
         Channel *c = &s_ch[i];
-        if (!(mask & (1u << i)))
+        if (i < CHANNELS && !(mask & (1u << i)))
             continue;
         if (!c->ex_active && !c->hw_on)
             return c;
         if (!c->ex_active)
             continue; /* a hardware-only channel (stream): not ours */
         if (!best || c->prio < best->prio ||
-            (c->prio == best->prio && (c->env_status == ENV_RELEASE) > (best->env_status == ENV_RELEASE)) ||
-            (c->prio == best->prio && c->serial < best->serial))
+            (c->prio == best->prio && c->gain_l + c->gain_r < best->gain_l + best->gain_r))
             best = c;
     }
     if (best && best->prio <= prio)
@@ -939,6 +985,11 @@ static void ex_update(Channel *c, int do_env)
         pitch += (int)((int64_t)c->sweep_pitch * (c->sweep_length - c->sweep_counter) / c->sweep_length);
         if (do_env && c->auto_sweep)
             c->sweep_counter++;
+    }
+    /* Once the mixed envelope is silent, release the voice even if its raw decay has room. */
+    if (c->env_status == ENV_RELEASE && db <= DB_MIN) {
+        ex_free(c);
+        return;
     }
     if (db < DB_MIN)
         db = DB_MIN;
@@ -1023,18 +1074,18 @@ static const uint8_t *inst_wave(const uint8_t *bank, const InstData *inst)
 
 static Player *track_player(const Track *t) { return &s_player[t->player]; }
 
-static void track_release_channels(int ti, int prio)
+static void track_release_channels(int ti, int release)
 {
     int i;
-    for (i = 0; i < CHANNELS; i++)
+    for (i = 0; i < MIX_VOICES; i++)
         if (s_ch[i].ex_active && s_ch[i].track == ti)
-            ex_release(&s_ch[i], prio);
+            ex_release(&s_ch[i], release);
 }
 
 static void track_free_channels(int ti)
 {
     int i;
-    for (i = 0; i < CHANNELS; i++)
+    for (i = 0; i < MIX_VOICES; i++)
         if (s_ch[i].ex_active && s_ch[i].track == ti)
             ex_free(&s_ch[i]);
 }
@@ -1042,10 +1093,23 @@ static void track_free_channels(int ti)
 static int track_has_channels(int ti)
 {
     int i;
-    for (i = 0; i < CHANNELS; i++)
+    for (i = 0; i < MIX_VOICES; i++)
         if (s_ch[i].ex_active && s_ch[i].track == ti)
             return 1;
     return 0;
+}
+
+static void track_finish(int ti)
+{
+    int i;
+    for (i = 0; i < MIX_VOICES; i++) {
+        Channel *c = &s_ch[i];
+        if (c->ex_active && c->track == ti) {
+            ex_release(c, -1);
+            c->track = -1;
+        }
+    }
+    s_track[ti].flags = 0;
 }
 
 static void track_init(Track *t, int player)
@@ -1081,15 +1145,7 @@ static void player_stop(Player *p)
     int i;
     for (i = 0; i < TRACKS_PER_PLAYER; i++) {
         if (p->tracks[i] != 0xff) {
-            track_release_channels(p->tracks[i], 127);
-            /* the voices end with their release */
-            {
-                int k;
-                for (k = 0; k < CHANNELS; k++)
-                    if (s_ch[k].ex_active && s_ch[k].track == p->tracks[i])
-                        s_ch[k].track = -1;
-            }
-            s_track[p->tracks[i]].flags = 0;
+            track_finish(p->tracks[i]);
             p->tracks[i] = 0xff;
         }
     }
@@ -1100,6 +1156,8 @@ static void player_prepare(int no, const uint8_t *seq, uint32_t offset, const ui
 {
     Player *p = &s_player[no];
     int ti, i;
+    seq_trace("prepare p=%d base=%p offset=%u replaces=%d", no, (const void *)seq,
+              (unsigned)offset, !!(p->flags & PF_ACTIVE));
     player_stop(p);
     p->my_no = (uint8_t)no;
     p->prio = 64;
@@ -1116,8 +1174,10 @@ static void player_prepare(int no, const uint8_t *seq, uint32_t offset, const ui
     if (s_work)
         *(volatile uint32_t *)(s_work + 0x20 + no * 0x24 + 0x20) = 0; /* tick counter */
     ti = track_alloc();
-    if (ti < 0)
+    if (ti < 0) {
+        seq_trace("track allocation failed p=%d track=0", no);
         return;
+    }
     track_init(&s_track[ti], no);
     s_track[ti].base = seq;
     s_track[ti].cur = seq + offset;
@@ -1132,8 +1192,10 @@ static void player_prepare(int no, const uint8_t *seq, uint32_t offset, const ui
                 uint32_t off = c[2] | c[3] << 8 | (uint32_t)c[4] << 16;
                 int tj = track_alloc();
                 c += 5;
-                if (tj < 0 || no2 >= TRACKS_PER_PLAYER)
+                if (tj < 0 || no2 >= TRACKS_PER_PLAYER) {
+                    seq_trace("track allocation failed p=%d track=%d", no, no2);
                     continue;
+                }
                 track_init(&s_track[tj], no);
                 s_track[tj].base = seq;
                 s_track[tj].cur = seq + off;
@@ -1192,12 +1254,11 @@ static void note_on(int ti, int key, int velocity, int32_t length)
 
     if (key < 0) key = 0;
     if (key > 127) key = 127;
-    if (prio > 127) prio = 127;
     s_stats.notes++;
 
     if (t->flags & TF_TIE) {
         int i;
-        for (i = 0; i < CHANNELS; i++)
+        for (i = 0; i < MIX_VOICES; i++)
             if (s_ch[i].ex_active && s_ch[i].track == ti && s_ch[i].env_status != ENV_RELEASE)
                 c = &s_ch[i];
         if (c) { /* glide the voice to the new key */
@@ -1207,25 +1268,40 @@ static void note_on(int ti, int key, int velocity, int32_t length)
             return;
         }
     }
-    if (!read_inst(p->bank, t->prg_no, key, &inst))
+    if (!read_inst(p->bank, t->prg_no, key, &inst)) {
+        seq_trace("missing instrument p=%d track=%d program=%u key=%d",
+                  t->player, ti, (unsigned)t->prg_no, key);
         return;
+    }
     switch (inst.type) {
     case 1: case 4: type = CH_PCM; wave = inst_wave(p->bank, &inst); if (!wave) return; break;
     case 2: type = CH_PSG; break;
     case 3: type = CH_NOISE; break;
     default: return;
     }
-    c = ex_alloc((t->flags & TF_CHANNEL_MASK) ? t->channel_mask : 0xffff, prio, type);
-    if (!c)
+    c = ex_alloc((t->flags & TF_CHANNEL_MASK) ? t->channel_mask : 0xffff,
+                 prio, type, t->flags & TF_CHANNEL_MASK);
+    if (!c) {
+        seq_trace("note rejected p=%d track=%d key=%d prio=%d", t->player, ti, key, prio);
         return;
-    if (c->ex_active || c->hw_on)
+    }
+    if (c->ex_active || c->hw_on) {
+        if (preserve_release(c))
+            seq_trace("release preserved new-p=%d track=%d old-p=%d track=%d key=%u",
+                      t->player, ti, c->track < 0 ? -1 : s_track[c->track].player,
+                      c->track, (unsigned)c->key);
+        else
+            seq_trace("voice reused new-p=%d track=%d key=%d old-p=%d track=%d key=%u ticks=%d envelope=%d",
+                      t->player, ti, key, c->track < 0 ? -1 : s_track[c->track].player, c->track,
+                      (unsigned)c->key, c->length, c->env_status);
         ex_free(c);
+    }
+    c->gain_l = c->gain_r = 0;
     memset(&c->ex_active, 0, sizeof(Channel) - offsetof(Channel, ex_active));
     c->ex_active = 1;
     c->type = type;
     c->track = ti;
     c->prio = prio;
-    c->serial = ++s_serial;
     c->key = (uint8_t)key;
     c->original_key = inst.original_key;
     c->velocity = (uint8_t)velocity;
@@ -1233,7 +1309,7 @@ static void note_on(int ti, int key, int velocity, int32_t length)
     c->length = length;
     c->attack_rate = attack_rate(t->attack != 0xff ? t->attack : inst.attack);
     c->decay_rate = decay_rate(t->decay != 0xff ? t->decay : inst.decay);
-    c->sustain_level = (int32_t)s_db_square[t->sustain != 0xff ? t->sustain : inst.sustain] << 7;
+    c->sustain_level = (int32_t)s_db_square[t->sustain != 0xff ? t->sustain : inst.sustain] * 128;
     c->release_rate = decay_rate(t->release != 0xff ? t->release : inst.release);
     c->env_decay = ENV_MIN;
     c->env_status = ENV_ATTACK;
@@ -1295,7 +1371,7 @@ static void track_update_channels(int ti)
     int pan = t->pan + t->ext_pan;
     if (decay < DB_MIN)
         decay = DB_MIN;
-    for (i = 0; i < CHANNELS; i++) {
+    for (i = 0; i < MIX_VOICES; i++) {
         Channel *c = &s_ch[i];
         if (!c->ex_active || c->track != ti)
             continue;
@@ -1316,7 +1392,7 @@ static int track_tick(int ti)
     Player *p = track_player(t);
     int i;
 
-    for (i = 0; i < CHANNELS; i++) {
+    for (i = 0; i < MIX_VOICES; i++) {
         Channel *c = &s_ch[i];
         if (!c->ex_active || c->track != ti)
             continue;
@@ -1463,6 +1539,8 @@ static int track_tick(int ti)
         case 0xff:
             return 0;
         default:
+            seq_trace("unknown opcode p=%d track=%d op=%#x pc=%td", t->player, ti,
+                      (unsigned)cmd, t->cur - t->base - 1);
             s_stats.unknown_seq++;
             return 0;
         }
@@ -1481,22 +1559,18 @@ static void player_tick(int no)
         if (track_tick(ti)) {
             alive = 1;
         } else {
-            /* an ended track lets its notes play out */
-            int k;
-            for (k = 0; k < CHANNELS; k++)
-                if (s_ch[k].ex_active && s_ch[k].track == ti) {
-                    if (s_ch[k].length < 0)
-                        ex_release(&s_ch[k], -1);
-                    s_ch[k].track = -1;
-                }
-            s_track[ti].flags = 0;
+            seq_trace("track end p=%d track=%d pool=%d pc=%td", no, i, ti,
+                      s_track[ti].cur - s_track[ti].base);
+            track_finish(ti);
             p->tracks[i] = 0xff;
         }
     }
     if (s_work)
         (*(volatile uint32_t *)(s_work + 0x20 + no * 0x24 + 0x20))++;
-    if (!alive)
+    if (!alive) {
+        seq_trace("sequence ended p=%d", no);
         player_stop(p);
+    }
 }
 
 /* one driver frame: sequencer ticks by tempo, then every voice's envelope and parameters */
@@ -1518,7 +1592,7 @@ static void frame(void)
     for (j = 0; j < TRACKS; j++)
         if (s_track[j].flags & TF_ACTIVE)
             track_update_channels(j);
-    for (i = 0; i < CHANNELS; i++)
+    for (i = 0; i < MIX_VOICES; i++)
         ex_update(&s_ch[i], 1);
     work_update_status();
 }
@@ -1589,16 +1663,22 @@ static void process_command(const DsCommand *c)
         }
         break;
     case CMD_START_PREPARED_SEQ:
-        if (c->arg[0] < PLAYERS && (s_player[c->arg[0]].flags & PF_PREPARED))
+        if (c->arg[0] < PLAYERS && (s_player[c->arg[0]].flags & PF_PREPARED)) {
+            seq_trace("start p=%u", (unsigned)c->arg[0]);
             s_player[c->arg[0]].flags |= PF_ACTIVE;
+        }
         break;
     case CMD_STOP_SEQ:
-        if (c->arg[0] < PLAYERS)
+        if (c->arg[0] < PLAYERS) {
+            if (s_player[c->arg[0]].flags & PF_ACTIVE)
+                seq_trace("explicit stop p=%u", (unsigned)c->arg[0]);
             player_stop(&s_player[c->arg[0]]);
+        }
         break;
     case CMD_PAUSE_SEQ:
         if (c->arg[0] < PLAYERS) {
             Player *p = &s_player[c->arg[0]];
+            seq_trace("pause p=%u enabled=%u", (unsigned)c->arg[0], (unsigned)c->arg[1]);
             if (c->arg[1]) {
                 p->flags |= PF_PAUSE;
                 for (i = 0; i < TRACKS_PER_PLAYER; i++)
@@ -1612,13 +1692,19 @@ static void process_command(const DsCommand *c)
     case CMD_SKIP_SEQ:
         if (c->arg[0] < PLAYERS) {
             uint32_t n;
+            seq_trace("skip p=%u ticks=%u", (unsigned)c->arg[0], (unsigned)c->arg[1]);
             for (n = 0; n < c->arg[1] && (s_player[c->arg[0]].flags & PF_ACTIVE); n++)
                 player_tick((int)c->arg[0]);
         }
         break;
     case CMD_PLAYER_PARAM:
-        if (c->arg[0] < PLAYERS)
+        if (c->arg[0] < PLAYERS) {
+#ifdef KH_AUDIO_DIAGNOSTICS
+            if (c->arg[1] == offsetof(Player, ext_fader) && (int16_t)c->arg[2] <= DB_MIN)
+                seq_trace("player fader silent p=%u value=%d", (unsigned)c->arg[0], (int16_t)c->arg[2]);
+#endif
             set_param(&s_player[c->arg[0]], c->arg[1], c->arg[2], c->arg[3]);
+        }
         break;
     case CMD_TRACK_PARAM: {
         int pl = c->arg[0] & 0xff, size = c->arg[0] >> 24;
@@ -1633,13 +1719,14 @@ static void process_command(const DsCommand *c)
         int pl = (int)c->arg[0];
         if (pl >= PLAYERS)
             break;
+        seq_trace("mute p=%d tracks=%#x mode=%u", pl, (unsigned)c->arg[1], (unsigned)c->arg[2]);
         for (i = 0; i < TRACKS_PER_PLAYER; i++) {
             int ti = s_player[pl].tracks[i];
             if (ti == 0xff || !(c->arg[1] & (1u << i)))
                 continue;
             if (c->arg[2]) {
                 s_track[ti].flags |= TF_MUTE;
-                if (c->arg[2] == 2) track_release_channels(ti, 127);
+                if (c->arg[2] == 2) track_release_channels(ti, -1);
                 if (c->arg[2] == 3) track_free_channels(ti);
             } else {
                 s_track[ti].flags &= ~TF_MUTE;
@@ -1743,8 +1830,10 @@ static void process_command(const DsCommand *c)
         break;
     case CMD_LOCK_CHANNEL:
         for (i = 0; i < CHANNELS; i++)
-            if ((c->arg[0] & (1u << i)) && s_ch[i].ex_active)
+            if ((c->arg[0] & (1u << i)) && s_ch[i].ex_active) {
+                seq_trace("channel lock stops voice ch=%d track=%d", i, s_ch[i].track);
                 ex_free(&s_ch[i]);
+            }
         s_locked |= (uint16_t)c->arg[0];
         break;
     case CMD_UNLOCK_CHANNEL:
@@ -1753,8 +1842,10 @@ static void process_command(const DsCommand *c)
     case CMD_STOP_UNLOCKED_CHANNEL:
         for (i = 0; i < CHANNELS; i++)
             if ((c->arg[0] & (1u << i)) && !(s_locked & (1u << i))) {
-                if (s_ch[i].ex_active)
+                if (s_ch[i].ex_active) {
+                    seq_trace("hardware command stops voice ch=%d track=%d", i, s_ch[i].track);
                     ex_free(&s_ch[i]);
+                }
                 hw_stop(&s_ch[i]);
             }
         break;
@@ -1778,13 +1869,18 @@ static void process_command(const DsCommand *c)
                     if (p->tracks[k] != 0xff && (uintptr_t)s_track[p->tracks[k]].cur >= lo &&
                         (uintptr_t)s_track[p->tracks[k]].cur < hi)
                         hit = 1;
-            if (hit)
+            if (hit) {
+                seq_trace("resource invalidation stops p=%d command=%u", i, (unsigned)c->id);
                 player_stop(p);
+            }
         }
-        for (i = 0; i < CHANNELS; i++)
+        for (i = 0; i < MIX_VOICES; i++)
             if (s_ch[i].hw_on && (uintptr_t)s_ch[i].data >= lo && (uintptr_t)s_ch[i].data < hi) {
-                if (s_ch[i].ex_active)
+                if (s_ch[i].ex_active) {
+                    seq_trace("resource invalidation stops voice ch=%d track=%d command=%u",
+                              i, s_ch[i].track, (unsigned)c->id);
                     ex_free(&s_ch[i]);
+                }
                 hw_stop(&s_ch[i]);
             }
         break;
@@ -1801,7 +1897,7 @@ static void process_command(const DsCommand *c)
 static void process_list(const List *l)
 {
     int i;
-    tables_init();
+    driver_init();
     for (i = 0; i < l->count; i++)
         process_command(&l->cmd[i]);
     work_update_status();
@@ -1863,7 +1959,7 @@ void snd7_render(int16_t *out, int frames)
     uint64_t (*const clock)(void) = snd7_clock_us;
     uint64_t t = clock ? clock() : 0, t1;
     int n = 0;
-    tables_init();
+    driver_init();
     drain_queue();
     s_stats.renders++;
     s_stats.samples += (uint32_t)frames;
@@ -1894,7 +1990,7 @@ void snd7_render(int16_t *out, int frames)
                              (1.0f / 8388608.0f);
             memset(al, 0, sizeof(al[0]) * (size_t)chunk);
             memset(ar, 0, sizeof(ar[0]) * (size_t)chunk);
-            for (i = 0; i < CHANNELS; i++) {
+            for (i = 0; i < MIX_VOICES; i++) {
                 Channel *c = &s_ch[i];
                 if (!c->hw_on || (!c->data && c->format != FMT_PSG))
                     continue;
